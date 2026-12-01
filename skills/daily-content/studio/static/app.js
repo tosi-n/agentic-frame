@@ -1,30 +1,401 @@
 'use strict';
+/* Content Studio — dependency-free client. Sections: utilities · API · navigation · library · detail ·
+   analysis/adapt · brief · search plans · production · import/export · boot. All untrusted text is escaped. */
+
+// ── Utilities ────────────────────────────────────────────────────────────────
 const $ = (q, root = document) => root.querySelector(q);
 const $$ = (q, root = document) => [...root.querySelectorAll(q)];
-let state, token, shortlist = false, shelf = 'organic', view = 'library', selected = new Set(), detailId, adaptIds = [], toastTimer, briefDirty = false, planDirty = false, adPlanDirty = false;
+let state, token, shortlist = false, shelf = 'organic', view = 'library', selected = new Set(), detailId, detailTab = 'overview',
+  adaptIds = [], analysisIds = [], toastTimer, lastJobsKey = '', briefDirty = false, planDirty = false, adPlanDirty = false, jobFilter = 'all', lastStateJSON = '', offline = false;
 const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = n => n == null ? '—' : new Intl.NumberFormat('en', {notation:'compact', maximumFractionDigits:1}).format(n);
 const money = micro => '$' + ((micro || 0) / 1e6).toFixed(3);
-const date = value => value ? new Date(value).toLocaleDateString(undefined, {month:'short', day:'numeric'}) : 'Date unknown';
+const date = value => value ? new Date(value).toLocaleDateString(undefined, {month:'short', day:'numeric', year:'numeric'}) : 'Date unknown';
+const dateTime = value => value ? new Date(value).toLocaleString(undefined, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}) : 'time unknown';
+const seconds = s => s == null ? '—' : (Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0') + (s % 1 ? '.' + String(Math.round((s % 1) * 10)) : ''));
 const safeHTTPS = value => {try {const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password ? u.href : '';} catch {return '';}};
-const allReferences = () => [...state.posts, ...(state.ads || [])];
+const allReferences = () => [...(state?.posts || []), ...(state?.ads || [])];
+const findRef = id => allReferences().find(p => p.id === id);
 const isAd = p => p.platform === 'meta';
 const canonical = value => JSON.stringify(value, (k,v) => v && typeof v==='object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))) : v);
 const tags = values => values.filter(Boolean).map(v => `<span class="tag">${escapeHTML(v)}</span>`).join('');
-function toast(message) {$('#toast').textContent = message; $('#toast').hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').hidden = true, 6500);}
-async function api(action, body) {
-  const response = await fetch('/api/' + action, {method:body === undefined ? 'GET' : 'POST', headers:{'X-Studio-Token':token, ...(body === undefined ? {} : {'Content-Type':'application/json'})}, ...(body === undefined ? {} : {body:JSON.stringify(body)})});
-  const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Request failed'); return result;
-}
-async function action(name, body = {}, message = 'Saved') {try {const result = await api(name, body); await refresh(); toast(message); return result;} catch (e) {toast(e.message); return null;}}
-function switchView(name) {view = name; $$('.view').forEach(el => el.hidden = el.id !== name + '-view'); $$('nav button').forEach(el => el.classList.toggle('active', el.dataset.view === name)); if (name === 'brief' && !briefDirty) renderBrief(); if (name === 'search') {if(!planDirty)renderPlan();if(!adPlanDirty)renderAdPlan();} if (name === 'production') renderJobs(); window.scrollTo({top:0, behavior:'instant'});}
+const platformName = p => isAd(p) ? 'Meta ad' : p.platform === 'tiktok' ? 'TikTok' : p.platform === 'instagram' ? 'Instagram' : (p.platform || 'Platform unknown');
+const tone = id => [...String(id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 6;
+const initial = name => (String(name || '?').replace(/^@/, '')[0] || '?').toUpperCase();
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const brokenThumbs = new Set(); // failed thumbnail URLs render the fallback on later re-renders instead of refetching
+const ACTIVE = ['queued', 'running'], ATTENTION = ['blocked', 'needs_input', 'interrupted', 'partial'], DONE = ['complete', 'no_data'];
+const anyDirty = () => briefDirty || planDirty || adPlanDirty;
+function toast(message, kind = '') {const t = $('#toast'); t.textContent = message; t.className = kind; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 6000);}
+function analysisFor(p) {return state.analyses?.[p.id];}
+function isWatched(p) {return (state.watchlist || []).some(w => w.platform === p.platform && w.creator === p.creator);}
 function briefValue(key) {const v = state.brief[key]; return typeof v === 'object' && v !== null && !Array.isArray(v) ? v.value || '' : v || '';}
+
+// ── API (session token, offline banner, one retry after a server restart) ──
+async function session() {token = (await (await fetch('/api/session')).json()).token;}
+async function api(name, body, retried = false) {
+  let response;
+  try {
+    response = await fetch('/api/' + name, {method:body === undefined ? 'GET' : 'POST', headers:{'X-Studio-Token':token, ...(body === undefined ? {} : {'Content-Type':'application/json'})}, ...(body === undefined ? {} : {body:JSON.stringify(body)})});
+  } catch {setOffline('The local studio server is not responding. Your unsaved form text is kept; reconnecting…'); throw new Error('Studio server unreachable');}
+  if (response.status === 403 && !retried) {try {await session(); return api(name, body, true);} catch {/* fall through */}}
+  const result = await response.json().catch(() => ({}));
+  setOffline('');
+  if (!response.ok) throw new Error(result.error || 'Request failed');
+  return result;
+}
+function setOffline(message) {offline = !!message; $('#offline-banner').textContent = message; $('#offline-banner').hidden = !message;}
+async function action(name, body = {}, message = 'Saved') {try {const result = await api(name, body); await refresh(); if (message) toast(message); return result;} catch (e) {toast(e.message, 'error'); return null;}}
+
+// ── Navigation & dirty-form guard ────────────────────────────────────────────
+function switchView(name) {
+  view = name;
+  $$('.view').forEach(el => el.hidden = el.id !== name + '-view');
+  $$('nav button').forEach(el => {const on = el.dataset.view === name; el.classList.toggle('active', on); on ? el.setAttribute('aria-current', 'page') : el.removeAttribute('aria-current');});
+  if (name === 'brief' && !briefDirty) renderBrief();
+  if (name === 'search') renderSearch();
+  if (name === 'production') renderJobs();
+  window.scrollTo({top:0, behavior:'instant'});
+  $('#main').focus({preventScroll:true});
+}
+function renderDirty() {
+  $('#brief-dirty').hidden = !briefDirty; $('#plan-dirty').hidden = !(planDirty || adPlanDirty);
+  $('#brief-status').textContent = briefDirty ? 'Unsaved changes' : '';
+  $('#brief-status').classList.toggle('warn', briefDirty);
+}
+window.addEventListener('beforeunload', e => {if (anyDirty()) {e.preventDefault(); e.returnValue = '';}});
+
+// ── Library: filters ─────────────────────────────────────────────────────────
+const FILTER_LABELS = {platform:'Platform', category:'Category', industry:'Industry', segment:'Segment', format:'Format', publisher:'Publisher', distribution:'Distribution', 'account-size':'Account size', advertiser:'Advertiser', country:'Country', 'ad-status':'Ad status', freshness:'Show'};
+const filterControls = () => $$('.filters input,.filters select');
+function syncFilters() {
+  for (const [key, label] of [['category','categories'],['industry','industries'],['segment','segments'],['format','formats'],['advertiser','advertisers'],['country','countries']]) {
+    const element = $('#' + key), value = element.value;
+    element.innerHTML = `<option value="">All ${label}</option>` + [...new Set(allReferences().map(p => key==='advertiser' ? isAd(p) ? p.creator : '' : p[key]).filter(Boolean))].sort().map(v => `<option value="${escapeHTML(v)}">${escapeHTML(v)}</option>`).join('');
+    if ([...element.options].some(o => o.value === value)) element.value = value;
+  }
+}
+function activityMatches(p) {
+  const activity = $('#freshness').value, meta = state.library_meta?.[p.id] || {}, followers = p.creator_followers;
+  if (activity === 'unseen' && meta.seen_at) return false;
+  if (activity === 'today' && meta.added_at?.slice(0,10) !== new Date().toISOString().slice(0,10)) return false;
+  if (activity === 'watching' && !isWatched(p)) return false;
+  const size = $('#account-size').value;
+  return !size || (size === 'unknown' ? followers == null : size === 'small' ? followers != null && followers < 50000 : followers != null && followers >= 50000);
+}
+function filteredPosts() {
+  const query = $('#query').value.trim().toLowerCase();
+  const posts = allReferences().filter(p => activityMatches(p) && (shortlist ? p.saved : shelf==='ads' ? isAd(p) : !isAd(p)&&p.distribution!=='paid') &&
+    ['platform','category','industry','segment','format','publisher','distribution'].every(k => !$('#'+k).value || p[k] === $('#'+k).value) &&
+    (!$('#advertiser').value || p.creator === $('#advertiser').value) && (!$('#country').value || p.country === $('#country').value) &&
+    (!$('#ad-status').value || isAd(p) && ($('#ad-status').value==='unknown' ? p.active==null : p.active===($('#ad-status').value==='active'))) &&
+    [p.title,p.creator,p.fit,p.pattern,p.category,p.segment,p.industry,p.text,analysisFor(p)?.hook?.text,analysisFor(p)?.pattern_key].join(' ').toLowerCase().includes(query));
+  const sort = $('#sort').value;
+  const metric = p => sort === 'newest' ? (isAd(p) ? p.performance.observed_at ? Date.parse(p.performance.observed_at) : null : p.published_at ? Date.parse(p.published_at) : null) : p.performance[sort];
+  posts.sort((a,b) => {const av=metric(a),bv=metric(b); return av == null ? bv == null ? a.id.localeCompare(b.id) : 1 : bv == null ? -1 : bv-av;});
+  return posts;
+}
+function activeFilters() {return filterControls().filter(el => el.id !== 'sort' && el.value.trim() && !el.closest('label[hidden]'));}
+function resetFilters() {filterControls().forEach(el => el.value = el.id === 'sort' ? 'newest' : '');}
+function renderFilterState(adsView) {
+  $$('[data-ads-only]').forEach(el => el.hidden = !adsView && !shortlist);
+  $$('[data-organic-only]').forEach(el => el.hidden = adsView);
+  for (const option of $('#sort').options) option.disabled = adsView ? ['views','multiple','views_per_hour'].includes(option.value) : !shortlist && option.value === 'days_since_start';
+  if ($('#sort').selectedOptions[0]?.disabled) $('#sort').value = 'newest';
+  const active = activeFilters(), panelCount = active.filter(el => el.closest('#filter-panel')).length;
+  filterControls().forEach(el => el.closest('label')?.classList.toggle('is-active', el.id !== 'sort' && !!el.value.trim()));
+  $('#filter-count').hidden = !panelCount; $('#filter-count').textContent = panelCount;
+  $('#filters-toggle').classList.toggle('has-active', !!panelCount);
+  $('#active-filters').innerHTML = active.map(el => {
+    const text = el.tagName === 'SELECT' ? el.selectedOptions[0]?.textContent : `“${el.value}”`;
+    return `<button class="chip removable" data-clear-filter="${escapeHTML(el.id)}" aria-label="Remove filter ${escapeHTML(FILTER_LABELS[el.id] || 'Search')}: ${escapeHTML(text)}"><span>${escapeHTML(FILTER_LABELS[el.id] || 'Search')}:</span> ${escapeHTML(text)} <i aria-hidden="true">×</i></button>`;
+  }).join('');
+  $('#clear-filters').hidden = !active.length && $('#sort').value === 'newest';
+}
+
+// ── Library: cards ───────────────────────────────────────────────────────────
+function coverHTML(p) {
+  const thumb = safeHTTPS(p.thumbnail);
+  const fallback = `<div class="fallback tone-${tone(p.id)}"><span class="fallback-platform">${escapeHTML(platformName(p))}</span><span class="fallback-title">${escapeHTML(p.title || 'Untitled reference')}</span><span class="fallback-note">No thumbnail returned</span></div>`;
+  return thumb && !brokenThumbs.has(thumb) ? `<img src="${escapeHTML(thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-fallback-tone="${tone(p.id)}">` : fallback;
+}
+function metricCells(p) {
+  const m = p.performance || {};
+  if (isAd(p)) return `<div><dt>Since start</dt><dd>${m.days_since_start == null ? '<span class="unknown">unknown</span>' : fmt(m.days_since_start) + 'd'}</dd></div><div><dt>Collected</dt><dd>${m.observed_at ? escapeHTML(date(m.observed_at)) : '<span class="unknown">unknown</span>'}</dd></div><div><dt>Country</dt><dd>${p.country ? escapeHTML(p.country) : '<span class="unknown">unknown</span>'}</dd></div>`;
+  return `<div><dt>Views</dt><dd>${m.views == null ? '<span class="unknown">not observed</span>' : fmt(m.views)}</dd></div><div><dt>Growth / h</dt><dd>${m.views_per_hour == null ? `<span class="unknown" title="${escapeHTML(m.caveat || 'Two comparable fresh observations required')}">unknown</span>` : '+' + fmt(m.views_per_hour)}</dd></div><div><dt>Published</dt><dd>${p.published_at ? escapeHTML(date(p.published_at)) : '<span class="unknown">unknown</span>'}</dd></div>`;
+}
+function cardHTML(p) {
+  const m = p.performance || {}, ad = isAd(p), id = escapeHTML(p.id), title = escapeHTML(p.title || 'Untitled reference');
+  const meta = state.library_meta?.[p.id] || {}, analysed = analysisFor(p), rank = state.cohort_rankings?.[p.id];
+  const badge = ad ? `<span class="badge ${p.active ? 'live' : ''}">${p.active == null ? 'Status unknown' : p.active ? 'Active at collection' : 'Inactive at collection'}</span>`
+    : m.multiple != null ? `<span class="badge accent" title="Latest views divided by the creator's median for comparable posts">${m.multiple.toFixed(1)}× creator baseline</span>`
+    : rank ? `<span class="badge" title="${escapeHTML(rank.scope)}">#${rank.rank} of ${rank.sample_size} in sample</span>` : '';
+  const followers = p.creator_followers != null ? `${fmt(p.creator_followers)} followers` : ad ? 'Advertiser' : 'followers unknown';
+  const distribution = ad ? 'Paid · Meta' : p.distribution === 'organic' ? 'Verified organic' : 'Distribution unverified';
+  return `<article class="card${selected.has(p.id) ? ' is-selected' : ''}${ad ? ' is-ad' : ''}" data-card="${id}">
+  <div class="cover">${coverHTML(p)}
+    <button class="cover-hit" data-open="${id}" tabindex="-1" aria-hidden="true"><span class="play" aria-hidden="true">▶</span></button>
+    <span class="platform-chip ${ad ? 'ad' : escapeHTML(p.platform)}">${escapeHTML(platformName(p))}</span>
+    <div class="cover-flags">${!meta.seen_at ? '<span class="flag new" title="Not opened in this studio yet">Unseen</span>' : ''}${analysed ? `<span class="flag" title="Content breakdown available">Breakdown</span>` : ''}</div>
+    ${badge}
+    <button class="save${p.saved ? ' saved' : ''}" data-save="${id}" aria-label="${p.saved ? 'Remove from saved' : 'Save'}: ${title}" aria-pressed="${!!p.saved}"><span aria-hidden="true">${p.saved ? '★' : '☆'}</span></button>
+    <label class="pick"><input type="checkbox" data-select="${id}" ${selected.has(p.id) ? 'checked' : ''}><span class="sr-only">Select ${title}</span><span class="pick-box" aria-hidden="true"></span></label>
+  </div>
+  <div class="card-body">
+    <h3><button data-open="${id}">${title}</button></h3>
+    <div class="who"><span class="avatar tone-${tone(p.creator || p.id)}" aria-hidden="true">${escapeHTML(initial(p.creator))}</span><span class="handle">${escapeHTML(p.creator || 'Creator unknown')}</span>${isWatched(p) ? '<span class="watching" title="Watched creator">◉ watching</span>' : ''}<span class="followers">${escapeHTML(followers)}</span></div>
+    <dl class="metrics">${metricCells(p)}</dl>
+    <div class="card-foot"><span>${escapeHTML(distribution)}</span><span>${escapeHTML(p.format || 'format unknown')}</span></div>
+  </div>
+</article>`;
+}
+function rememberFocus(container) {
+  const el = document.activeElement;
+  if (!el || !container.contains(el)) return null;
+  const attr = ['data-open','data-save','data-select','data-clear-filter'].find(a => el.hasAttribute(a));
+  return attr ? `[${attr}="${CSS.escape(el.getAttribute(attr))}"]` : null;
+}
+function renderCards() {
+  if (!state) return;
+  const adsView = shelf === 'ads' && !shortlist;
+  renderFilterState(adsView);
+  const posts = filteredPosts(), all = allReferences();
+  const organic = state.posts.filter(p => p.distribution !== 'paid');
+  $('#post-count').textContent = all.length; $('#nav-count').textContent = all.length;
+  $('#breakout-count').textContent = adsView ? state.ads.filter(p => p.active === true).length : organic.filter(p => p.performance.multiple > 1).length;
+  $('#metric-label').textContent = adsView ? 'Ads active at collection' : 'Above creator baseline';
+  $('#saved-count').textContent = all.filter(p => p.saved).length;
+  $('#watch-count').textContent = (state.watchlist || []).length;
+  $('#count-organic').textContent = organic.length; $('#count-ads').textContent = state.ads.length; $('#count-saved').textContent = all.filter(p => p.saved).length;
+  [['#all-posts', !shortlist && shelf === 'organic'], ['#ad-posts', adsView], ['#saved-posts', shortlist]].forEach(([q, on]) => {$(q).classList.toggle('selected', on); $(q).setAttribute('aria-pressed', on);});
+  $('#shelf-note').textContent = shortlist ? 'Saved organic posts and ads. Their measures stay separate.' : adsView ? 'AdRadar records. Activity and start dates are observations, not spend or performance.' : 'Organic and distribution-unverified posts. Paid posts are excluded.';
+  const scope = shortlist ? 'saved' : adsView ? 'Meta ads' : 'organic';
+  const shelfTotal = shortlist ? all.filter(p => p.saved).length : adsView ? state.ads.length : organic.length;
+  $('#result-count').textContent = posts.length === shelfTotal ? `${plural(posts.length, 'reference')} · ${scope}` : `${posts.length} of ${shelfTotal} ${scope} references`;
+  $('#empty').hidden = all.length > 0;
+  $('#library-view .filters').hidden = !all.length;
+  $('#library-view .shelf').hidden = !all.length;
+  const focus = rememberFocus($('#cards'));
+  let html = posts.map(cardHTML).join('');
+  if (!posts.length && all.length) {
+    const filtered = activeFilters().length;
+    html = `<div class="empty-filter"><h3>${filtered ? 'No references match these filters.' : shortlist ? 'Nothing saved yet.' : adsView ? 'No Meta ads yet.' : 'No organic references yet.'}</h3><p>${filtered ? 'Remove a filter or reset them all.' : shortlist ? 'Use ☆ on any card to keep it here.' : adsView ? 'Import an AdRadar result or approve a Meta ad search.' : 'Approve an organic search or import a normalized library.'}</p>${filtered ? '<button class="btn ghost small" data-reset-filters>Reset filters</button>' : adsView ? '<button class="btn ghost small" data-view="search" data-search-tab="ads">Plan a Meta ad search</button>' : ''}</div>`;
+  }
+  $('#cards').innerHTML = html;
+  $$('#cards img[data-fallback-tone]').forEach(img => img.addEventListener('error', () => {
+    brokenThumbs.add(img.getAttribute('src'));
+    const fallback = document.createElement('div'); fallback.className = 'fallback tone-' + img.dataset.fallbackTone;
+    const a = document.createElement('span'); a.className = 'fallback-title'; a.textContent = img.closest('.card').querySelector('h3 button').textContent;
+    const b = document.createElement('span'); b.className = 'fallback-note'; b.textContent = 'Thumbnail unavailable — open the original';
+    fallback.append(a, b); img.replaceWith(fallback);
+  }, {once:true}));
+  if (focus) $(focus)?.focus({preventScroll:true});
+  renderSelection(); renderIntelligence(posts);
+}
+function renderSelection() {
+  $('#selection-bar').hidden = !selected.size;
+  $('#selection-count').textContent = `${plural(selected.size, 'reference')} selected`;
+  $('#analyze-selected').disabled = selected.size > 10; $('#analyze-selected').title = selected.size > 10 ? 'Content analysis takes 1–10 references' : '';
+  $$('#cards .card').forEach(card => card.classList.toggle('is-selected', selected.has(card.dataset.card)));
+}
+function renderIntelligence(posts) {
+  const ids = new Set(posts.map(p => p.id));
+  const groups = (state.format_groups || []).filter(g => g.post_ids.some(id => ids.has(id)));
+  $('#intelligence').hidden = !allReferences().length;
+  $('#intelligence-note').textContent = groups.length ? `${plural(groups.length, 'group')} in this view · inferred from breakdowns, full-library counts` : 'Analyze content to group references by shared hooks and formats';
+  $('#pattern-list').innerHTML = groups.length ? groups.map(g => `<article class="pattern-card ${g.distribution === 'paid' ? 'is-ad' : ''}">
+    <h3>${escapeHTML(g.key)}</h3>
+    <div class="pattern-top"><span class="chip ${g.distribution === 'paid' ? 'ad' : ''}">${escapeHTML(g.distribution)}</span><span class="chip ${g.creator_count >= 2 ? 'accent' : ''}">${escapeHTML(g.label)}</span></div>
+    <p>${plural(g.creator_count, 'distinct account')} · ${plural(g.post_ids.length, 'reference')} · <span class="muted">${g.measured_count ? `${g.above_baseline_count} of ${g.measured_count} measured above creator baseline` : 'no comparable baseline measured'}</span></p>
+    <div class="pattern-refs">${g.post_ids.map(id => {const r = findRef(id); return `<button class="ref-pill" data-open="${escapeHTML(id)}"><span class="avatar tone-${tone(r?.creator || id)}" aria-hidden="true">${escapeHTML(initial(r?.creator))}</span>${escapeHTML(r?.creator || 'Reference')}</button>`;}).join('')}</div>
+  </article>`).join('') : '<p class="muted small pattern-empty">No format groups yet. Open a reference and choose <b>Analyze content</b>. Groups describe collected evidence, never market-wide trends.</p>';
+}
+
+// ── Detail dialog ────────────────────────────────────────────────────────────
+function openDetail(id) {
+  const p = findRef(id); if (!p) return;
+  detailId = id; detailTab = 'overview';
+  api('seen', {id}).then(refresh).catch(() => {});
+  renderDetail(p);
+  if (!$('#detail-dialog').open) $('#detail-dialog').showModal();
+}
+function claimHTML(key, label, claim) {
+  return `<section class="claim${claim ? '' : ' is-unknown'}"><h4>${label}</h4><p>${claim ? escapeHTML(claim.text) : 'Unknown — evidence not available'}</p>${claim ? `<div class="claim-meta"><span class="kind ${escapeHTML(claim.kind)}">${escapeHTML(claim.kind)}</span>${claim.evidence_ids.map(e => `<button class="ev-ref" data-evidence="${escapeHTML(e)}">${escapeHTML(e)}</button>`).join('')}</div>` : ''}</section>`;
+}
+function renderDetail(p) {
+  const m = p.performance || {}, ad = isAd(p), a = analysisFor(p), rank = state.cohort_rankings?.[p.id];
+  const job = a && state.jobs.find(j => j.id === a.job_id), artifacts = job?.artifacts || [], playable = artifacts.find(f => /\.(mp4|webm)$/i.test(f.path));
+  const stale = a && a.brief_hash !== state.brief_hash;
+  const metricStrip = ad
+    ? `<div><dt>Days since start</dt><dd>${m.days_since_start == null ? '—' : fmt(m.days_since_start)}</dd></div><div><dt>Status at collection</dt><dd>${p.active == null ? 'Unknown' : p.active ? 'Active' : 'Inactive'}</dd></div><div><dt>Collected</dt><dd>${escapeHTML(dateTime(m.observed_at))}</dd></div><div><dt>Country</dt><dd>${escapeHTML(p.country || 'Unknown')}</dd></div>`
+    : `<div><dt>Views (latest)</dt><dd>${fmt(m.views)}</dd></div><div><dt>vs creator baseline</dt><dd>${m.multiple == null ? '—' : m.multiple.toFixed(1) + '×'}</dd></div><div><dt>Measured growth</dt><dd>${m.views_per_hour == null ? '—' : '+' + fmt(m.views_per_hour) + '/h'}</dd></div><div><dt>Followers</dt><dd>${p.creator_followers == null ? '—' : fmt(p.creator_followers)}</dd></div>`;
+  const caveat = ad ? m.caveat : m.views_per_hour == null ? (m.caveat || 'Two comparable fresh observations required') : `Growth measured ${dateTime(m.interval?.[0])} → ${dateTime(m.interval?.[1])} (observation times).`;
+  const labels = {hook:'Hook', spoken_opening:'Spoken first line', opening_visual:'Opening visuals', caption:'Caption', format:'Format', cta:'Call to action', pattern:'Transferable move', performance_hypothesis:'Why it may have performed · hypothesis'};
+  const tabs = [['overview','Overview'], ['breakdown', a ? 'Breakdown' : 'Breakdown · none'], ['transcript', `Transcript${a?.transcript?.length ? ' · ' + a.transcript.length : ''}`], ['evidence','Evidence']];
+  const latestSnap = (p.snapshots || []).slice().sort((x, y) => Date.parse(y.retrieved_at) - Date.parse(x.retrieved_at))[0];
+  $('#detail-content').innerHTML = `<div class="detail">
+  <div class="detail-media">
+    <div class="embed-container" id="embed">${ad ? `<button class="btn primary" id="load-ad-media" ${p.media?.length ? '' : 'disabled'}>Load returned media ▶</button><span class="small muted">${p.media?.length ? 'Uses the media URL returned by AdRadar. It may have expired.' : p.media_status === 'none_returned' ? 'AdRadar returned no media for this ad.' : 'Media availability unknown.'}</span>` : `<button class="btn primary" id="load-embed">Load ${escapeHTML(platformName(p))} preview ▶</button><span class="small muted">Loads the platform's own player from ${escapeHTML(platformName(p))}.</span>`}</div>
+    ${ad && p.media?.length > 1 ? `<div id="ad-media-choices" class="media-choices">${p.media.map((x, i) => `<button class="btn ghost small" data-media-index="${i}">${escapeHTML(x.type)} ${i + 1}</button>`).join('')}</div>` : ''}
+    <a class="source-link" href="${escapeHTML(safeHTTPS(p.url))}" target="_blank" rel="noopener noreferrer">${ad ? p.source_kind === 'collection' ? 'Open collected advertiser library' : 'Open original Meta ad' : 'Open original post'} ↗</a>
+    <p class="small muted">${playable ? 'Showing the local analysis preview — beats and transcript lines seek it.' : 'If embedding is unavailable, use the original link. Platform restrictions and removed posts can prevent playback.'}</p>
+  </div>
+  <div class="detail-main">
+    <header class="detail-head">
+      <div class="detail-eyebrow"><span class="platform-chip ${ad ? 'ad' : escapeHTML(p.platform)}">${escapeHTML(platformName(p))}</span><span class="avatar tone-${tone(p.creator || p.id)}" aria-hidden="true">${escapeHTML(initial(p.creator))}</span><b>${escapeHTML(p.creator || 'Creator unknown')}</b>${isWatched(p) ? '<span class="watching">◉ watching</span>' : ''}</div>
+      <h2 id="detail-title">${escapeHTML(p.title || 'Untitled reference')}</h2>
+      <p class="meta">${ad ? `Collected ${escapeHTML(dateTime(m.observed_at))} · Ad ${escapeHTML(p.ad_id || '')} · Paid` : `Published ${escapeHTML(date(p.published_at))}${latestSnap ? ` · last observed ${escapeHTML(dateTime(latestSnap.observed_at || latestSnap.retrieved_at))}${latestSnap.observed_at ? '' : ' (receipt time; observation time unknown)'}` : ' · no metric observations'} · ${p.distribution === 'organic' ? 'Verified organic' : 'Distribution unverified'}`}</p>
+      <div class="tags">${tags([p.category, p.industry, p.segment, p.format])}</div>
+    </header>
+    <div class="detail-actions">
+      <button class="btn primary" id="adapt-one">Adapt for me</button>
+      <button class="btn ghost" id="analyze-reference">${a ? 'Re-analyze content' : 'Analyze content'}</button>
+      <button class="btn ghost" id="watch-reference" ${p.creator ? '' : 'disabled title="Creator identity unknown"'} aria-pressed="${isWatched(p)}">${isWatched(p) ? 'Unwatch creator' : 'Watch creator'}</button>
+      <button class="btn ghost" id="copy-reference">Copy agent brief</button>
+      <button class="btn ghost icon${p.saved ? ' saved' : ''}" data-save="${escapeHTML(p.id)}" aria-pressed="${!!p.saved}" aria-label="${p.saved ? 'Remove from saved' : 'Save reference'}">${p.saved ? '★ Saved' : '☆ Save'}</button>
+    </div>
+    <dl class="metric-strip">${metricStrip}</dl>
+    <p class="caveat">${escapeHTML(caveat || '')}${rank ? ` <span class="rank">Rank ${rank.rank} of ${rank.sample_size} collected ${escapeHTML(rank.category)} references — ${escapeHTML(rank.scope)}.</span>` : ''}</p>
+    ${stale ? '<p class="notice warn">This breakdown was made for a different or unknown brief. Re-analyze before relying on its adaptation script; it will not prefill Adapt.</p>' : ''}
+    <div class="tabs" role="tablist" aria-label="Reference sections">${tabs.map(([k, l]) => `<button role="tab" id="tab-${k}" aria-controls="panel-${k}" aria-selected="${k === detailTab}" tabindex="${k === detailTab ? 0 : -1}" data-detail-tab="${k}">${escapeHTML(l)}</button>`).join('')}</div>
+    <section class="tab-panel" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview">
+      ${ad ? `<h4>Collected creative</h4><p class="prose">${escapeHTML(p.text || 'Text unavailable')}</p>` : ''}
+      <h4>Why it fits your brief</h4><p class="prose">${escapeHTML(p.fit || 'Not analyzed yet. Use Analyze fit in the library to classify against your brief.')}</p>
+      <h4>Transferable pattern</h4><p class="prose">${escapeHTML(a?.pattern?.text || p.pattern || 'Not analyzed yet.')}</p>
+      ${a ? `<div class="mini-grid">${['hook','spoken_opening','opening_visual','cta'].map(k => claimHTML(k, labels[k], a[k])).join('')}</div><button class="text-button" data-detail-tab="breakdown">Full breakdown →</button>` : `<div class="notice">No content breakdown yet. <b>Analyze content</b> reads accessible media/captions to reveal the hook, opening, transcript and timed beats.</div>`}
+    </section>
+    <section class="tab-panel" role="tabpanel" id="panel-breakdown" aria-labelledby="tab-breakdown" hidden>${a ? `
+      <p class="status-line"><span class="status ${escapeHTML(a.status)}">${escapeHTML(a.status.replaceAll('_', ' '))}</span> Analyzed ${escapeHTML(dateTime(a.analyzed_at))}${a.duration_seconds != null ? ` · ${seconds(a.duration_seconds)} runtime` : ''}${a.pattern_key ? ` · group <b>${escapeHTML(a.pattern_key)}</b> (inferred)` : ''}</p>
+      <div class="claim-grid">${Object.entries(labels).map(([k, l]) => claimHTML(k, l, a[k])).join('')}</div>
+      <h4>Timed beats</h4>
+      ${(a.beats || []).length ? `<ol class="beats">${a.beats.map(b => `<li><button class="beat-time" data-seek="${escapeHTML(b.start)}" ${playable ? '' : 'disabled'} aria-label="Seek to ${seconds(b.start)}">${seconds(b.start)}–${seconds(b.end)}</button><div><p>${escapeHTML(b.text)}</p><span class="kind ${escapeHTML(b.kind)}">${escapeHTML(b.kind)}</span>${b.evidence_ids.map(e => `<button class="ev-ref" data-evidence="${escapeHTML(e)}">${escapeHTML(e)}</button>`).join('')}</div></li>`).join('')}</ol>` : '<p class="muted">Verified beat timings unavailable.</p>'}
+      ${!playable && (a.beats || []).length ? '<p class="small muted">Seeking needs a returned local video preview. Use the platform player otherwise.</p>' : ''}
+      <section class="adaptation"><h4>Your original adaptation</h4>${a.adaptation_script ? `<pre class="script">${escapeHTML(a.adaptation_script.text)}</pre><div class="claim-meta"><span class="kind original">original</span>${stale ? '<span class="kind warn">different brief</span>' : ''}</div><button class="btn accent small" id="use-script">Adapt with this script</button>` : '<p class="muted">No original adaptation script in this breakdown.</p>'}</section>`
+      : '<div class="notice">No breakdown yet. Choose <b>Analyze content</b> above. Missing evidence stays unknown — nothing is filled in.</div>'}
+    </section>
+    <section class="tab-panel" role="tabpanel" id="panel-transcript" aria-labelledby="tab-transcript" hidden>${a?.transcript?.length ? `
+      <label class="search-field"><span class="sr-only">Search transcript</span><input id="transcript-query" type="search" placeholder="Find words in the transcript…"></label>
+      <p class="small muted" id="transcript-count" aria-live="polite">${plural(a.transcript.length, 'line')}${a.transcript.some(t => t.start == null) ? ' · some timings unavailable (never estimated)' : ''}</p>
+      <div id="transcript-lines">${a.transcript.map(t => `<div class="line" data-transcript-text="${escapeHTML(t.text.toLowerCase())}">${t.start == null ? '<span class="beat-time" aria-label="Timing unavailable">––:––</span>' : `<button class="beat-time" data-seek="${escapeHTML(t.start)}" ${playable ? '' : 'disabled'} aria-label="Seek to ${seconds(t.start)}">${seconds(t.start)}</button>`}<p>${escapeHTML(t.text)}</p></div>`).join('')}</div>`
+      : `<div class="notice">${a ? 'Transcript unavailable for this breakdown.' : 'No transcript yet. Analyze content with accessible captions or a local clip.'}</div>`}
+    </section>
+    <section class="tab-panel" role="tabpanel" id="panel-evidence" aria-labelledby="tab-evidence" hidden>
+      ${a ? `<h4>Gaps</h4>${(a.gaps || []).length ? `<ul class="gaps">${a.gaps.map(g => `<li>${escapeHTML(g)}</li>`).join('')}</ul>` : '<p class="muted">No gaps recorded.</p>'}
+      <h4>Breakdown evidence</h4><div class="table-wrap"><table class="evidence-table"><thead><tr><th>ID</th><th>Kind</th><th>Source</th><th>At</th><th>Note</th></tr></thead><tbody>${(a.evidence || []).map(e => `<tr id="ev-${escapeHTML(e.id)}"><td><code>${escapeHTML(e.id)}</code></td><td>${escapeHTML(e.kind)}</td><td class="wrap">${escapeHTML(e.source)}</td><td>${e.at == null ? '—' : seconds(e.at)}</td><td>${escapeHTML(e.text || '')}</td></tr>`).join('')}</tbody></table></div>
+      ${artifacts.length ? `<h4>Analysis artifacts</h4><div class="artifact-links">${artifacts.map(f => `<a class="btn ghost small" href="${escapeHTML(f.url)}" target="_blank" rel="noopener">${escapeHTML(f.label)} ↗</a>`).join('')}</div>` : a.job_id ? '' : '<p class="small muted">Imported breakdown: its original job artifacts are not in this studio.</p>'}` : ''}
+      <h4>${ad ? 'Collection evidence' : 'Metric observations'}</h4>
+      ${ad ? '' : `<p class="small muted">Observation time is when the provider measured; receipt time is when this studio collected it. Neither is the publication time.</p>${(p.snapshots || []).length ? `<div class="table-wrap"><table class="evidence-table"><thead><tr><th>Observed</th><th>Received</th><th>Provider</th><th>Views</th><th>Definition</th></tr></thead><tbody>${p.snapshots.map(s => `<tr><td>${s.observed_at ? escapeHTML(dateTime(s.observed_at)) : 'unknown'}</td><td>${escapeHTML(dateTime(s.retrieved_at))}</td><td>${escapeHTML(s.provider)}</td><td>${fmt(s.metrics?.views)}</td><td>${escapeHTML(s.definition || 'unknown')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No observations collected.</p>'}`}
+      <details class="disclosure"><summary>Raw evidence JSON</summary><pre>${escapeHTML(JSON.stringify(ad ? {evidence:p.evidence, observations:p.observations, media_status:p.media_status} : {evidence:p.evidence, baseline:p.baseline, creator_followers:p.creator_followers, creator_evidence:p.creator_evidence, creator_observed_at:p.creator_observed_at, snapshots:p.snapshots}, null, 2))}</pre></details>
+    </section>
+  </div></div>`;
+  wireDetail(p, a, playable);
+}
+function selectDetailTab(name, focus = false) {
+  detailTab = name;
+  $$('[role="tab"][data-detail-tab]').forEach(t => {const on = t.dataset.detailTab === name; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; if (on && focus) t.focus();});
+  $$('#detail-content .tab-panel').forEach(panel => panel.hidden = panel.id !== 'panel-' + name);
+}
+function wireDetail(p, a, playable) {
+  const box = $('#detail-content');
+  $$('[data-detail-tab]', box).forEach(b => b.onclick = () => selectDetailTab(b.dataset.detailTab, b.getAttribute('role') !== 'tab'));
+  $('.tabs', box).addEventListener('keydown', e => {
+    const keys = ['ArrowRight','ArrowLeft','Home','End']; if (!keys.includes(e.key)) return; e.preventDefault();
+    const list = $$('[role="tab"]', e.currentTarget), i = list.findIndex(t => t.getAttribute('aria-selected') === 'true');
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + list.length) % list.length;
+    selectDetailTab(list[next].dataset.detailTab, true);
+  });
+  $$('.ev-ref', box).forEach(b => b.onclick = () => {selectDetailTab('evidence'); const row = $('#ev-' + CSS.escape(b.dataset.evidence)); if (row) {row.classList.add('flash'); row.scrollIntoView({block:'center'}); setTimeout(() => row.classList.remove('flash'), 1600);}});
+  if (isAd(p)) {
+    const load = index => {const target = $('#embed'); target.replaceChildren(); const media = p.media[index];
+      const say = text => {const s = document.createElement('p'); s.className = 'muted'; s.textContent = text; target.append(s);};
+      if (!media || !safeHTTPS(media.url)) return say('No playable media returned. Open the original library link.');
+      let el; if (media.type === 'video') {el = document.createElement('video'); el.controls = true; el.preload = 'metadata';} else if (media.type === 'image') {el = document.createElement('img'); el.alt = 'Collected ad creative';} else return say('Unsupported media type. Open the original library link.');
+      el.src = safeHTTPS(media.url); el.referrerPolicy = 'no-referrer'; el.addEventListener('error', () => {target.replaceChildren(); say('Media unavailable — the returned URL may have expired. Open the original library link.');}); target.append(el);};
+    $('#load-ad-media')?.addEventListener('click', () => load(0));
+    $$('[data-media-index]', box).forEach(b => b.onclick = () => load(Number(b.dataset.mediaIndex)));
+  } else $('#load-embed')?.addEventListener('click', () => loadEmbed(p));
+  if (playable) {const video = document.createElement('video'); video.controls = true; video.preload = 'metadata'; video.src = playable.url; video.id = 'analysis-preview'; $('#embed').replaceChildren(video);}
+  $('#adapt-one').onclick = () => {closeDetail(); openAdapt([p.id]);};
+  $('#analyze-reference').onclick = () => {closeDetail(); openAnalysis([p.id]);};
+  $('#watch-reference').onclick = async () => {if (await action('watch', {id:p.id, watching:!isWatched(p)}, isWatched(p) ? 'Creator removed from watchlist' : 'Creator watched. The next search plan includes them; nothing runs automatically.')) renderDetail(findRef(p.id));};
+  $('#copy-reference').onclick = async () => {
+    const text = ['$daily-content', 'Use this reference to create an original adaptation for the current approved brief.', 'Source: ' + p.url, 'Reference ID: ' + p.id,
+      'Breakdown: ' + JSON.stringify(a || {status:'not_analyzed'}), 'Do not copy source footage or unverified claims. Use the Content Studio bridge for production.'].join('\n');
+    try {await navigator.clipboard.writeText(text); toast('Agent brief copied');} catch {toast('Clipboard unavailable; export research to share the breakdown', 'error');}
+  };
+  $('#use-script')?.addEventListener('click', () => {closeDetail(); openAdapt([p.id], a.brief_hash === state.brief_hash ? a.adaptation_script.text : '');});
+  const q = $('#transcript-query');
+  if (q) q.oninput = e => {const term = e.target.value.trim().toLowerCase(); let n = 0;
+    $$('[data-transcript-text]', box).forEach(row => {const hit = row.dataset.transcriptText.includes(term); row.hidden = !hit; if (hit) n++; row.classList.toggle('hit', !!term && hit);});
+    $('#transcript-count').textContent = term ? `${n} of ${a.transcript.length} lines match` : plural(a.transcript.length, 'line');};
+  $$('[data-seek]', box).forEach(b => b.onclick = () => {const video = $('#analysis-preview'); if (video) {video.currentTime = Number(b.dataset.seek); video.play().catch(() => {}); video.focus();}});
+  selectDetailTab(detailTab);
+}
+function loadEmbed(p) {
+  const container = $('#embed'); container.replaceChildren();
+  if (p.platform === 'tiktok') {
+    const id = p.id.split(':')[1]; if (!/^\d+$/.test(id)) {container.textContent = 'Preview unavailable. Open the original post.'; return;}
+    const iframe = document.createElement('iframe'); iframe.src = `https://www.tiktok.com/player/v1/${id}?autoplay=0&controls=1`; iframe.title = 'TikTok original post'; iframe.allow = 'fullscreen'; iframe.referrerPolicy = 'no-referrer'; container.append(iframe);
+  } else {
+    const quote = document.createElement('blockquote'); quote.className = 'instagram-media'; quote.dataset.instgrmPermalink = p.url; quote.dataset.instgrmVersion = '14';
+    const link = document.createElement('a'); link.href = p.url; link.textContent = 'View original on Instagram'; link.target = '_blank'; link.rel = 'noopener noreferrer'; quote.append(link); container.append(quote);
+    if (window.instgrm) window.instgrm.Embeds.process();
+    else if (!$('#instagram-script')) {const script = document.createElement('script'); script.id = 'instagram-script'; script.src = 'https://www.instagram.com/embed.js'; script.async = true; document.body.append(script);}
+  }
+}
+function closeDetail() {$('#detail-dialog').close();}
+
+// ── Analysis & adaptation dialogs ────────────────────────────────────────────
+function handoffText(job, kind) {
+  return kind === 'produce'
+    ? `$daily-content\nComplete the Content Studio produce handoff ${job.id} with the selected installed production skill. Read ${job.directory}/input.json and prompt.txt. Use the running studio bridge at ${state.workspace}/.runtime.json to complete the job with checked artifacts inside the job folder. Missing capture or paid generation is needs_input with exact requirements; do not leave the job running. No paid generation or publishing is approved by this handoff.`
+    : `$daily-content\n$video-audio-analysis\nComplete the Content Studio analyze_content handoff ${job.id}. Read ${job.directory}/input.json and prompt.txt. Use the running studio bridge at ${state.workspace}/.runtime.json to complete the job with evidence-backed analyses. Do not leave the job running if access is missing; return needs_input with exact requirements. No paid inference is approved by this handoff.`;
+}
+function runnerOptions(select) {
+  const worker = select.querySelector('option[value="worker"]');
+  worker.disabled = !state.connections.agent; worker.textContent = state.connections.agent ? 'Local Codex worker' : 'Local Codex worker — not enabled (--enable-agent)';
+  select.value = state.connections.agent ? 'worker' : 'chat';
+}
+function openAnalysis(ids) {
+  analysisIds = ids; $('#analysis-form').hidden = false; $('#analysis-handoff').hidden = true; $('#copy-analysis-handoff').hidden = true;
+  $('#analysis-context').textContent = ids.length === 1 ? findRef(ids[0])?.title || '1 reference' : `${ids.length} selected references`;
+  runnerOptions($('#analysis-runner')); $('#analysis-instructions').value = ''; $('#analysis-dialog').showModal();
+}
+function openAdapt(ids, instructions = '') {
+  adaptIds = ids;
+  $('#adapt-context').textContent = `${plural(ids.length, 'reference')} · for ${briefValue('name') || 'your saved brief'}`;
+  const routes = ['video-edit','hyperframes','tesseract-motion','post-to-video','static-ads','ugc-video','dreamina-canvas-cli'].filter(r => state.connections.skills[r]);
+  $('#production-route').innerHTML = routes.length ? routes.map(r => `<option value="${r}">${r}</option>`).join('') : '<option value="">No production skill installed</option>';
+  $('#adapt-submit').disabled = !routes.length;
+  const analyses = ids.map(id => state.analyses?.[id]).filter(Boolean), staleOnes = analyses.filter(x => x.brief_hash !== state.brief_hash);
+  if (!instructions && ids.length === 1 && analyses[0]?.brief_hash === state.brief_hash) instructions = analyses[0]?.adaptation_script?.text || '';
+  $('#adapt-stale').hidden = !staleOnes.length && !!routes.length;
+  $('#adapt-stale').textContent = !routes.length ? 'Install a production skill (for example video-edit or hyperframes) to create drafts.' : `${plural(staleOnes.length, 'breakdown')} came from a different or unknown brief, so ${staleOnes.length === 1 ? 'its' : 'their'} adaptation script was not prefilled.`;
+  runnerOptions($('#adapt-runner'));
+  $('#adapt-form').hidden = false; $('#adapt-handoff-box').hidden = true;
+  $('#production-instructions').value = instructions; $('#adapt-dialog').showModal();
+}
+
+const JOB_LABEL = {research:'identity research', prepare:'organic search planning', prepare_ads:'advertiser scope research', analyze:'fit analysis'};
+async function startJob(kind, message) {
+  if (activeJob()) {toast('Another job is active. Wait for it to finish before starting another.', 'error'); return false;}
+  if (state.connections.agent) {if (await action(kind, {}, message)) {switchView('production'); return true;} return false;}
+  const job = await action('handoff', {kind}, `Handoff created for ${JOB_LABEL[kind]}`);
+  if (!job) return false;
+  $('#handoff-context').textContent = `The local Codex worker is not enabled, so this ${JOB_LABEL[kind]} job was assigned to the current Codex chat. Paste the prompt there; the studio shows the result when the chat completes it.`;
+  $('#handoff-text').textContent = `$daily-content\nComplete the Content Studio ${kind} handoff ${job.id}. Read ${job.directory}/input.json and prompt.txt and follow the job contract. Complete it through the running studio bridge at ${state.workspace}/.runtime.json (bridge.py send complete). Missing access is blocked or needs_input with exact requirements; do not leave the job running. No paid calls, publishing or account changes are approved by this handoff.`;
+  $('#handoff-dialog').showModal(); return true;
+}
+$('#copy-handoff').onclick = async () => {try {await navigator.clipboard.writeText($('#handoff-text').textContent); toast('Handoff prompt copied');} catch {toast('Select and copy the visible prompt', 'error');}};
+
+// ── Brief ────────────────────────────────────────────────────────────────────
 function renderBrief() {
   const form = $('#brief-form');
   ['name','identity','audience','goal','positioning','constraints'].forEach(key => form.elements[key].value = briefValue(key) || (key === 'identity' ? 'unknown' : ''));
   const sources = state.brief.sources || []; form.elements.sources.value = sources.map(s => typeof s === 'string' ? s : s.url).join('\n');
   const evidence = state.brief.evidence || [];
-  $('#brief-evidence').innerHTML = evidence.length ? '<div class="eyebrow">OBSERVED, INFERRED & STILL UNKNOWN</div>' + evidence.map(e => `<div class="evidence-row"><b>${escapeHTML(e.field)} · ${escapeHTML(e.kind)}${e.confidence ? ' · ' + escapeHTML(e.confidence) + ' confidence' : ''}</b>${escapeHTML(e.text)}<br>${(e.sources || []).map(s => safeHTTPS(s) ? `<a href="${escapeHTML(safeHTTPS(s))}" target="_blank" rel="noopener noreferrer">Source ↗</a>` : '').join('')}</div>`).join('') : '';
+  $('#brief-evidence').innerHTML = evidence.length ? evidence.map(e => `<div class="evidence-row"><div class="evidence-head"><b>${escapeHTML(e.field)}</b><span class="kind ${escapeHTML(e.kind)}">${escapeHTML(e.kind)}</span>${e.confidence ? `<span class="conf">${escapeHTML(e.confidence)} confidence</span>` : ''}</div><p>${escapeHTML(e.text)}</p>${(e.sources || []).map(s => safeHTTPS(s) ? `<a href="${escapeHTML(safeHTTPS(s))}" target="_blank" rel="noopener noreferrer">${escapeHTML(new URL(safeHTTPS(s)).hostname)} ↗</a>` : '').join(' ')}</div>`).join('') : '<p class="muted">No evidence yet. <b>Research from my links</b> proposes a sourced brief; your own entries are kept.</p>';
+  renderDirty();
 }
 function readBrief() {
   const values = Object.fromEntries(new FormData($('#brief-form')));
@@ -33,193 +404,199 @@ function readBrief() {
   const evidence = (state.brief.evidence || []).filter(e => values[e.field] === briefValue(e.field));
   return {...values, evidence};
 }
-function renderPlan() {
-  const plan = state.plan; $('#plan-empty').hidden = !!plan; $('#plan-form').hidden = !plan;
-  if (!plan) return;
+
+// ── Search plans ─────────────────────────────────────────────────────────────
+const activeJob = () => state.jobs.some(j => ACTIVE.includes(j.status));
+function stepper(el, steps) {el.innerHTML = steps.map(([label, s], i) => `<li class="${s}"><span>${i + 1}</span>${escapeHTML(label)}</li>`).join('');}
+function renderPlanFields() {
+  const plan = state.plan; if (!plan) return;
   const form = $('#plan-form');
   ['audience','goal','date_range','max_posts'].forEach(k => form.elements[k].value = plan[k]);
   ['categories','industries','segments','keywords','platforms'].forEach(k => form.elements[k].value = plan[k].join(', '));
   form.elements.budget.value = plan.budget_micro_usd / 1e6;
-  $('#request-summary').textContent = `${plan.requests.length} explicit requests · up to ${plan.max_posts} posts · ${money(plan.requests.reduce((n,r) => n + r.max_cost_micro_usd, 0))} maximum planned calls · ${money(plan.budget_micro_usd)} total ceiling`;
-  $('#request-details').textContent = JSON.stringify(plan.requests, null, 2);
-  const approved = state.approval && !state.approval.used;
-  $('#approve-plan').disabled = !plan.requests.length || approved;
-  $('#run-search').disabled = !approved || !state.connections.treg || state.jobs.some(j => ['queued','running'].includes(j.status));
-  $('#approval-status').textContent = approved ? 'Approved for one run' : state.approval?.used ? 'Previous approval used. Review before another run.' : 'Awaiting your approval';
-  $('#run-history').innerHTML = state.runs.slice().reverse().map(r => `<div class="notice">${escapeHTML(r.status)} · ${(r.posts || r.ads || []).length} ${r.kind==='ads'?'ads':'posts'}${r.kind==='ads'?'':' · reported cost '+money(r.cost_micro_usd)}<br>${escapeHTML(r.gaps.join('; '))}</div>`).join('');
 }
+function renderPlanStatus() {
+  const plan = state.plan; $('#plan-empty').hidden = !!plan; $('#plan-form').hidden = !plan;
+  const approved = !!(state.approval && !state.approval.used);
+  stepper($('#organic-steps'), [['Prepare plan', plan ? 'done' : 'current'], ['Review & save', !plan ? '' : planDirty ? 'current' : 'done'], ['Approve exact scope', approved ? 'done' : plan && !planDirty ? 'current' : ''], ['Run once', approved ? 'current' : '']]);
+  if (!plan) return;
+  $('#request-summary').textContent = `${plural(plan.requests.length, 'explicit request')} · up to ${plan.max_posts} posts · ${money(plan.requests.reduce((n,r) => n + r.max_cost_micro_usd, 0))} summed request ceilings · ${money(plan.budget_micro_usd)} total ceiling`;
+  $('#request-details').textContent = JSON.stringify(plan.requests, null, 2);
+  $('#approve-plan').disabled = !plan.requests.length || approved;
+  const reasons = [!approved && (state.approval?.used ? 'The previous approval was used. Review and approve again for another run.' : 'Approve this exact plan first.'), !state.connections.treg && 'Treg is not configured on this server (TREG_TOKEN). Import research instead, or restart the server with access.', activeJob() && 'Another job is active. Wait for it to finish.'].filter(Boolean);
+  $('#run-search').disabled = !!reasons.length;
+  $('#run-search-hint').hidden = !reasons.length || (reasons.length === 1 && !approved && !state.approval?.used);
+  $('#run-search-hint').textContent = reasons.join(' ');
+  $('#approval-status').textContent = planDirty ? 'Unsaved changes — saving clears approval' : approved ? 'Approved for one run' : state.approval?.used ? 'Previous approval used' : 'Awaiting your approval';
+  $('#approval-status').className = 'form-status ' + (planDirty ? 'warn' : approved ? 'ok' : '');
+}
+function renderPlan() {renderPlanFields(); renderPlanStatus();}
 function readPlan() {
   const values = Object.fromEntries(new FormData($('#plan-form')));
   ['categories','industries','segments','keywords','platforms'].forEach(k => values[k] = values[k].split(',').map(s => s.trim()).filter(Boolean));
   values.max_posts = Number(values.max_posts); values.budget_micro_usd = Math.round(Number(values.budget) * 1e6); delete values.budget;
   return {...state.plan, ...values};
 }
-function syncFilters() {
-  for (const [key, label] of [['category','categories'],['industry','industries'],['segment','segments'],['format','formats'],['advertiser','advertisers'],['country','countries']]) {
-    const element = $('#' + key), value = element.value;
-    element.innerHTML = `<option value="">All ${label}</option>` + [...new Set(allReferences().map(p => key==='advertiser' ? isAd(p) ? p.creator : '' : p[key]).filter(Boolean))].sort().map(v => `<option value="${escapeHTML(v)}">${escapeHTML(v)}</option>`).join('');
-    if ([...element.options].some(o => o.value === value)) element.value = value;
-  }
+function renderAdPlanFields() {const p = state.ad_plan, f = $('#ad-plan-form'); if (p) for (const k of ['advertiser','page_id','page_id_source','country','max_scrolls','goal']) f.elements[k].value = p[k];}
+function renderAdPlanStatus() {
+  const p = state.ad_plan, approved = !!(state.ad_approval && !state.ad_approval.used);
+  stepper($('#ad-steps'), [['Verify advertiser', p ? 'done' : 'current'], ['Review & save', !p ? '' : adPlanDirty ? 'current' : 'done'], ['Approve exact scope', approved ? 'done' : p && !adPlanDirty ? 'current' : ''], ['Collect once', approved ? 'current' : '']]);
+  $('#approve-ad-plan').disabled = !p || approved || !state.connections.ads_package; $('#run-ad-search').disabled = !approved;
+  $('#ad-approval-status').textContent = adPlanDirty ? 'Unsaved changes — saving clears approval' : approved ? 'Approved for one collection' : state.ad_approval?.used ? 'Previous approval used' : p ? 'Awaiting your approval' : 'Save the verified advertiser scope';
+  $('#ad-approval-status').className = 'form-status ' + (adPlanDirty ? 'warn' : approved ? 'ok' : '');
+  const hint = !state.connections.ads_package ? 'The updated competitor-ad-research package is not installed for this server.' : approved ? 'Collection runs through a granted adradar_collect tool. Without it the job reports the missing grant.' : '';
+  $('#ad-run-hint').hidden = !hint; $('#ad-run-hint').textContent = hint;
 }
-function filteredPosts() {
-  const query = $('#query').value.toLowerCase();
-  const posts = allReferences().filter(p => activityMatches(p) && (shortlist ? p.saved : shelf==='ads' ? isAd(p) : !isAd(p)&&p.distribution!=='paid') &&
-    ['platform','category','industry','segment','format','publisher','distribution'].every(k => !$('#'+k).value || p[k] === $('#'+k).value) &&
-    (!$('#advertiser').value || p.creator === $('#advertiser').value) && (!$('#country').value || p.country === $('#country').value) &&
-    (!$('#ad-status').value || isAd(p) && ($('#ad-status').value==='unknown' ? p.active==null : p.active===($('#ad-status').value==='active'))) &&
-    [p.title,p.creator,p.fit,p.pattern,p.category,p.segment,p.industry,state.analyses?.[p.id]?.hook?.text,state.analyses?.[p.id]?.pattern_key].join(' ').toLowerCase().includes(query));
-  const sort = $('#sort').value;
-  const metric = p => sort === 'newest' ? (isAd(p) ? p.performance.observed_at ? Date.parse(p.performance.observed_at) : null : p.published_at ? Date.parse(p.published_at) : null) : p.performance[sort];
-  posts.sort((a,b) => {const av=metric(a),bv=metric(b); return av == null ? bv == null ? a.id.localeCompare(b.id) : 1 : bv == null ? -1 : bv-av;});
-  return posts;
+function readAdPlan() {const p = Object.fromEntries(new FormData($('#ad-plan-form'))); p.max_scrolls = Number(p.max_scrolls); return p;}
+function renderRunHistory() {
+  $('#run-history').innerHTML = state.runs.length ? state.runs.slice().reverse().map(r => `<div class="run"><span class="status ${escapeHTML(r.status)}">${escapeHTML(String(r.status).replaceAll('_',' '))}</span><span>${r.kind === 'ads' ? 'Meta ads' : 'Organic'} · ${plural((r.posts || r.ads || []).length, r.kind === 'ads' ? 'ad' : 'post')}${r.kind === 'ads' ? '' : ' · reported cost ' + money(r.cost_micro_usd)}</span><span class="muted">${escapeHTML(dateTime(r.at))}</span>${(r.gaps || []).length ? `<p class="small muted">${escapeHTML(r.gaps.join('; '))}</p>` : ''}</div>`).join('') : '<p class="muted small">No collections yet. Imported AdRadar results also appear here.</p>';
 }
-function renderCards() {
-  const posts = filteredPosts(), adsView=shelf==='ads'&&!shortlist;
-  $('#post-count').textContent = allReferences().length; $('#nav-count').textContent = allReferences().length;
-  $('#breakout-count').textContent = adsView ? state.ads.filter(p=>p.active===true).length : state.posts.filter(p=>p.distribution!=='paid'&&p.performance.multiple>1).length;
-  $('#metric-label').textContent = adsView ? 'ads observed active' : 'organic posts above baseline';
-  $('#saved-count').textContent = allReferences().filter(p=>p.saved).length;
-  $('#result-count').textContent = `${posts.length} references · ${shortlist?'saved organic + ads':adsView?'Meta ads · AdRadar evidence':'organic + distribution-unverified posts'}`;
-  $('#empty').hidden = allReferences().length>0;
-  $('#all-posts').classList.toggle('selected',!shortlist&&shelf==='organic'); $('#ad-posts').classList.toggle('selected',adsView); $('#saved-posts').classList.toggle('selected',shortlist);
-  ['advertiser','country','ad-status'].forEach(id=>$('#'+id).hidden=!adsView&&!shortlist);
-  $('#distribution').hidden=adsView; $('#publisher').hidden=adsView;
-  for(const option of $('#sort').options) option.disabled=adsView?['views','multiple','views_per_hour'].includes(option.value):!shortlist&&option.value==='days_since_start';
-  $('#cards').innerHTML = posts.map(p => {
-    const m=p.performance, thumb=safeHTTPS(p.thumbnail), ad=isAd(p);
-    const metricHTML=ad?`<div>${fmt(m.days_since_start)}<small>DAYS SINCE START</small></div><div>${p.active==null?'Unknown':p.active?'Active':'Inactive'}<small>AT COLLECTION</small></div>`:`<div>${fmt(m.views)}<small>VIEWS</small></div><div>${fmt(m.views_per_hour)}<small>VIEWS / HOUR</small></div>`;
-    return `<article class="card"><div class="cover">${thumb ? `<img src="${escapeHTML(thumb)}" alt="${escapeHTML(p.title || 'Reference thumbnail')}" loading="lazy" referrerpolicy="no-referrer">` : `<div class="fallback">${escapeHTML(p.title || 'A new perspective.')}</div>`}<button class="open-cover" data-open="${escapeHTML(p.id)}" aria-label="Preview ${escapeHTML(p.title)}"><span class="play-icon">▶</span></button>${ad?'<span class="badge">META AD</span>':m.multiple!=null?`<span class="badge">${m.multiple.toFixed(1)}× usual views</span>`:''}<button class="save ${p.saved ? 'saved' : ''}" data-save="${escapeHTML(p.id)}" aria-label="${p.saved ? 'Unsave' : 'Save'} ${escapeHTML(p.title)}" aria-pressed="${!!p.saved}">${p.saved ? '★' : '☆'}</button></div><div class="card-body"><div class="card-top"><span>${ad?'META AD':escapeHTML(p.platform)}</span><span>${escapeHTML(p.format || 'Format unknown')}</span></div><h3><button data-open="${escapeHTML(p.id)}">${escapeHTML(p.title || 'Untitled reference')}</button></h3><div class="creator">${escapeHTML(p.creator || 'Creator unknown')} · ${ad?'Collected '+date(m.observed_at):date(p.published_at)}</div><div class="metrics">${metricHTML}</div><div class="card-bottom"><span>${ad?'Paid · '+escapeHTML(p.country||'country unknown'):p.distribution==='organic'?'Organic':'Distribution unverified'}</span><label><input type="checkbox" data-select="${escapeHTML(p.id)}" ${selected.has(p.id) ? 'checked' : ''}> Select</label></div></div></article>`;
-  }).join('');
-  if (!posts.length && $('#empty').hidden) $('#cards').innerHTML = `<div class="empty-filter">${adsView?'No Meta ads yet. Import an AdRadar export or approve an ad search.':'No references match these filters.'}</div>`;
-  $$('.cover img').forEach(img => img.addEventListener('error', () => {const fallback=document.createElement('div'); fallback.className='fallback'; fallback.textContent='Preview unavailable'; img.replaceWith(fallback);}, {once:true}));
-  renderSelection(); renderIntelligence(posts);
+function renderSearch() {if (!planDirty) renderPlanFields(); renderPlanStatus(); if (!adPlanDirty) renderAdPlanFields(); renderAdPlanStatus(); renderRunHistory();}
+function searchPanel(ads) {
+  $('#organic-search-panel').hidden = ads; $('#ad-search-panel').hidden = !ads;
+  [['#organic-search-tab', !ads], ['#ad-search-tab', ads]].forEach(([q, on]) => {$(q).classList.toggle('selected', on); $(q).setAttribute('aria-pressed', on);});
+  renderSearch();
 }
-function renderSelection() {$('#selection-bar').hidden = !selected.size; $('#selection-count').textContent = `${selected.size} reference${selected.size === 1 ? '' : 's'} selected`;}
-function openDetail(id) {
-  const p=allReferences().find(p=>p.id===id); if(!p) return; detailId=id;
-  const m=p.performance;
-  action('seen',{id},'Reference opened');
-  if(isAd(p))return openAdDetail(p);
-  $('#detail-content').innerHTML = `<div class="detail-grid"><div><div class="embed-container" id="embed"><button class="primary" id="load-embed">Load platform preview ▶</button><span class="small">Loads content from ${escapeHTML(p.platform)}.</span></div><a class="source-link" href="${escapeHTML(p.url)}" target="_blank" rel="noopener noreferrer">Open original post ↗</a><p class="small">If embedding is unavailable, use the original post. Platform restrictions and removed posts can prevent playback.</p></div><div class="detail-copy"><div class="eyebrow">${escapeHTML(p.platform)} / ${escapeHTML(p.creator)}</div><h2>${escapeHTML(p.title)}</h2><p class="meta">${date(p.published_at)} · ${p.distribution === 'organic' ? 'Organic' : 'Distribution unverified'}</p>${tags([p.category,p.industry,p.segment,p.format])}<div class="detail-metrics"><div><strong>${fmt(m.views)}</strong><small>views</small></div><div><strong>${m.multiple == null ? '—' : m.multiple.toFixed(1)+'×'}</strong><small>creator baseline</small></div><div><strong>${fmt(m.views_per_hour)}</strong><small>views / hour</small></div></div><p class="small">${escapeHTML(m.caveat || 'Growth measured across ' + m.interval.join(' → '))}</p><h4>Why it fits</h4><p>${escapeHTML(p.fit || 'Not analyzed yet. Run Analyze fit against your brief.')}</p><h4>The transferable pattern</h4><p>${escapeHTML(state.analyses?.[p.id]?.pattern?.text || p.pattern || 'Not analyzed yet.')}</p><button class="primary" id="adapt-one">Adapt for me ↗</button><details><summary>Evidence & observations</summary><pre>${escapeHTML(JSON.stringify({evidence:p.evidence,baseline:p.baseline,snapshots:p.snapshots},null,2))}</pre></details></div></div>`;
-  $('#load-embed').onclick=()=>loadEmbed(p);
-  $('#adapt-one').onclick=()=>{$('#detail-dialog').close(); openAdapt([p.id]);};
-  addBreakdown(p); $('#detail-dialog').showModal();
-}
-function loadEmbed(p) {
-  const container=$('#embed'); container.replaceChildren();
-  if(p.platform==='tiktok') {
-    const id=p.id.split(':')[1]; if(!/^\d+$/.test(id)) return;
-    const iframe=document.createElement('iframe'); iframe.src=`https://www.tiktok.com/player/v1/${id}?autoplay=0&controls=1`; iframe.title='TikTok original post'; iframe.allow='fullscreen'; iframe.referrerPolicy='no-referrer'; container.append(iframe);
-  } else {
-    const quote=document.createElement('blockquote'); quote.className='instagram-media'; quote.dataset.instgrmPermalink=p.url; quote.dataset.instgrmVersion='14';
-    const link=document.createElement('a'); link.href=p.url; link.textContent='View original on Instagram'; link.target='_blank'; link.rel='noopener noreferrer'; quote.append(link); container.append(quote);
-    if(window.instgrm) window.instgrm.Embeds.process();
-    else if(!$('#instagram-script')) {const script=document.createElement('script'); script.id='instagram-script'; script.src='https://www.instagram.com/embed.js'; script.async=true; document.body.append(script);}
-  }
-}
-function openAdapt(ids, instructions='') {
-  adaptIds=ids; $('#adapt-context').textContent=`${ids.length} reference${ids.length===1?'':'s'} · ${briefValue('name') || 'your saved brief'}`;
-  const routes=['video-edit','hyperframes','tesseract-motion','post-to-video','static-ads','ugc-video','dreamina-canvas-cli'].filter(r=>state.connections.skills[r]).map(r=>[r,true]);
-  $('#production-route').innerHTML=routes.map(([r])=>`<option value="${r}">${r}</option>`).join('');
-  if(!instructions && ids.length===1 && state.analyses?.[ids[0]]?.brief_hash===state.brief_hash) instructions=state.analyses?.[ids[0]]?.adaptation_script?.text || '';
-  $('#production-instructions').value=instructions; $('#adapt-dialog').showModal();
+
+// ── Production ───────────────────────────────────────────────────────────────
+const KIND = {produce:'Production draft', analyze_content:'Content analysis', analyze:'Fit analysis', research:'Identity research', prepare:'Organic search plan', prepare_ads:'Advertiser scope', collect_ads:'Meta ad collection', search:'Organic collection'};
+const HINT = {needs_input:'Provide what the summary asks for, then request a revision or start a new job.', blocked:'Nothing was applied. Resolve the stated access or validation problem, then retry.', interrupted:'The server restarted during this job. Review its local artifacts before retrying.', partial:'Some output is usable; gaps are listed in the summary.', no_data:'The run completed and found nothing in scope.', running:'Working… this page updates automatically.', queued:'Waiting to start.'};
+function jobMatches(j) {return jobFilter === 'all' || (jobFilter === 'active' ? ACTIVE : jobFilter === 'attention' ? ATTENTION : DONE).includes(j.status);}
+function artifactHTML(a) {
+  const url = escapeHTML(a.url), label = escapeHTML(a.label);
+  const media = /\.(mp4|webm)$/i.test(a.path) ? `<video src="${url}" controls preload="metadata"></video>` : /\.(png|jpg|jpeg|webp)$/i.test(a.path) ? `<img src="${url}" alt="${label}" loading="lazy">` : /\.(mp3|wav)$/i.test(a.path) ? `<audio src="${url}" controls preload="metadata"></audio>` : '';
+  return media ? `<figure class="artifact media">${media}<figcaption><span>${label}</span><a class="btn ghost small" href="${url}" download>Download</a></figcaption></figure>`
+    : `<a class="artifact file" href="${url}" download><span class="file-ext">${escapeHTML((a.path.split('.').pop() || '').toUpperCase())}</span><span>${label}</span><span aria-hidden="true">↓</span></a>`;
 }
 function renderJobs() {
-  $('#job-count').textContent=state.jobs.filter(j=>['running','queued'].includes(j.status)).length;
-  $('#jobs').innerHTML=state.jobs.length ? state.jobs.slice().reverse().map(j=>`<article class="job"><div class="job-head"><span>${escapeHTML(j.kind)}</span><span class="status ${escapeHTML(j.status)}">${escapeHTML(j.status.replaceAll('_',' '))}</span><span>${date(j.created_at)}</span></div><p>${escapeHTML(j.summary || 'Waiting to start')}</p>${j.artifacts.map(a=>`<div class="artifact">${/\.(mp4|webm)$/i.test(a.path)?`<video src="${escapeHTML(a.url)}" controls preload="metadata"></video>`:/\.(png|jpg|jpeg|webp)$/i.test(a.path)?`<img src="${escapeHTML(a.url)}" alt="${escapeHTML(a.label)}">`:/\.(mp3|wav)$/i.test(a.path)?`<audio src="${escapeHTML(a.url)}" controls></audio>`:''}<a href="${escapeHTML(a.url)}" download>${escapeHTML(a.label)} ↓</a></div>`).join('')}${j.kind==='produce'&&!['queued','running'].includes(j.status)?`<button class="secondary" data-revise="${escapeHTML(j.id)}">Request a revision ↗</button>`:''}<details><summary>Job reference</summary><p>${escapeHTML(j.id)}</p></details></article>`).join('') : '<div class="notice">Your production queue is clear. Select a reference in the library and choose “Adapt for me.” Research jobs also appear here.</div>';
+  const jobs = state.jobs.slice().reverse(), active = jobs.filter(j => ACTIVE.includes(j.status)).length;
+  $('#job-count').textContent = active; $('#job-count').classList.toggle('is-zero', !active);
+  $('#jobs-all').textContent = jobs.length; $('#jobs-active').textContent = active;
+  $('#jobs-attention').textContent = jobs.filter(j => ATTENTION.includes(j.status)).length; $('#jobs-done').textContent = jobs.filter(j => DONE.includes(j.status)).length;
+  $$('[data-job-filter]').forEach(b => {const on = b.dataset.jobFilter === jobFilter; b.classList.toggle('selected', on); b.setAttribute('aria-pressed', on);});
+  if (view !== 'production') return;
+  // Re-render only when jobs change, and never under a playing draft: a poll must not reset playback.
+  const key = JSON.stringify([jobFilter, state.jobs, allReferences().map(p => [p.id, p.creator, p.title])]);
+  if (key === lastJobsKey) return;
+  const playing = $$('#jobs video, #jobs audio').find(v => !v.paused && !v.ended);
+  if (playing) {playing.addEventListener('pause', renderJobs, {once:true}); playing.addEventListener('ended', renderJobs, {once:true}); return;}
+  lastJobsKey = key;
+  const shown = jobs.filter(jobMatches), focus = rememberFocus($('#jobs'));
+  $('#jobs').innerHTML = shown.length ? shown.map(j => {
+    const refs = (j.payload?.posts || []).map(p => p.id), media = j.artifacts.filter(a => /\.(mp4|webm|png|jpe?g|webp|mp3|wav)$/i.test(a.path)), files = j.artifacts.filter(a => !media.includes(a));
+    return `<article class="job status-${escapeHTML(j.status)}">
+      <div class="job-head"><span class="status ${escapeHTML(j.status)}">${escapeHTML(j.status.replaceAll('_',' '))}</span><h3>${escapeHTML(KIND[j.kind] || j.kind)}</h3>${j.payload?.route ? `<span class="chip">${escapeHTML(j.payload.route)}</span>` : ''}<span class="chip">${j.runner === 'codex-chat' ? 'Current Codex chat' : j.kind === 'search' ? 'Server collector' : 'Local worker'}</span><time class="muted" datetime="${escapeHTML(j.created_at)}">${escapeHTML(dateTime(j.created_at))}</time></div>
+      <p class="job-summary">${escapeHTML(j.summary || 'Waiting to start')}</p>
+      ${HINT[j.status] ? `<p class="hint">${escapeHTML(HINT[j.status])}</p>` : ''}
+      ${j.kind === 'produce' && j.payload?.instructions ? `<details class="disclosure"><summary>Direction</summary><pre>${escapeHTML(j.payload.instructions)}</pre></details>` : ''}
+      ${media.length ? `<div class="artifact-grid">${media.map(artifactHTML).join('')}</div>` : ''}
+      ${files.length ? `<div class="artifact-files">${files.map(artifactHTML).join('')}</div>` : ''}
+      <div class="job-foot">${refs.length ? `<span class="muted small">${refs.length > 4 ? `${refs.length} references, incl.` : 'From'}</span>${refs.slice(0, 4).map(id => findRef(id) ? `<button class="ref-pill" data-open="${escapeHTML(id)}" title="${escapeHTML(findRef(id).title)}">${escapeHTML(findRef(id).creator || findRef(id).title || id)}</button>` : `<span class="chip">${escapeHTML(id)} (removed)</span>`).join('')}` : ''}
+        <span class="spacer"></span>${j.kind === 'produce' && !ACTIVE.includes(j.status) ? `<button class="btn accent small" data-revise="${escapeHTML(j.id)}">Request a revision</button>` : ''}<button class="text-button small" data-copy-id="${escapeHTML(j.id)}" title="Copy job ID">ID ${escapeHTML(j.id.slice(0, 8))}</button></div>
+    </article>`;
+  }).join('') : jobs.length ? '<div class="notice">No jobs in this filter.</div>' : '<div class="empty-filter"><h3>Your production queue is clear.</h3><p>Select references in Discovery and choose <b>Adapt for me</b>. Research, planning and analysis jobs appear here too.</p><button class="btn ghost small" data-view="library">Go to Discovery</button></div>';
+  if (focus) $(focus)?.focus({preventScroll:true});
 }
+
+// ── Refresh & connections ────────────────────────────────────────────────────
 async function refresh() {
-  const next=await api('state');
-  if(state && JSON.stringify(next)===JSON.stringify(state)) return;
-  state=next;
-  $('#workspace-name').textContent=briefValue('name')||'Your next chapter';
-  $('#treg-status').textContent=state.connections.treg?'Treg · configured':'Treg · connection needed'; $('#treg-dot').classList.toggle('connected',state.connections.treg);
-  $('#agent-status').textContent=state.connections.agent?'Agent · enabled':'Agent · not enabled'; $('#agent-dot').classList.toggle('connected',state.connections.agent);
+  const next = await api('state'), json = JSON.stringify(next);
+  if (json === lastStateJSON) return;
+  lastStateJSON = json; state = next;
+  document.body.classList.remove('is-loading'); $('#loading').hidden = true;
+  $('#workspace-name').textContent = briefValue('name') || 'Untitled workspace';
+  const c = state.connections;
+  [['treg', c.treg, c.treg ? 'Treg token configured' : 'Treg not configured'], ['agent', c.agent, c.agent ? 'Codex worker enabled' : 'Codex worker off · chat handoff'], ['ads', c.ads_package, c.ads_package ? 'Ads package ready' : 'Ads package missing']]
+    .forEach(([k, ok, text]) => {$(`#${k}-status`).textContent = text; $(`#${k}-dot`).classList.toggle('connected', !!ok);});
+  const via = c.agent ? 'Starts one bounded local Codex worker job' : 'Local worker off: creates a handoff for the current Codex chat';
+  ['#research-identity', '#prepare-plan', '#prepare-ad-plan', '#analyze'].forEach(q => $(q).title = via);
   syncFilters(); renderCards(); renderJobs();
-  $('#run-history').innerHTML = state.runs.slice().reverse().map(r=>`<div class="notice">${escapeHTML(r.status)} · ${(r.posts||r.ads||[]).length} ${r.kind==='ads'?'ads':'posts'}<br>${escapeHTML(r.gaps.join('; '))}</div>`).join('');
-  if(view==='search'){if(!planDirty)renderPlan();if(!adPlanDirty)renderAdPlan();}
-  if(view==='brief' && !briefDirty) renderBrief();
+  if (view === 'search') renderSearch();
+  if (view === 'brief' && !briefDirty) renderBrief();
 }
-document.addEventListener('click',async e=>{
-  const nav=e.target.closest('[data-view]'); if(nav) switchView(nav.dataset.view);
-  const close=e.target.closest('[data-close]'); if(close) $('#'+close.dataset.close).close();
-  const open=e.target.closest('[data-open]'); if(open) openDetail(open.dataset.open);
-  const save=e.target.closest('[data-save]'); if(save) {const p=allReferences().find(p=>p.id===save.dataset.save); await action('save',{id:p.id,saved:!p.saved},p.saved?'Removed from shortlist':'Saved to shortlist');}
-  const revise=e.target.closest('[data-revise]'); if(revise) {const job=state.jobs.find(j=>j.id===revise.dataset.revise); openAdapt(job.payload.posts.map(p=>p.id),`Revise the previous draft in jobs/${job.id}.\nOriginal direction: ${job.payload.instructions}\nRequested changes: `);}
+function showConnections() {
+  const c = state.connections, skills = Object.entries(c.skills).filter(([,v]) => v).map(([k]) => k);
+  const row = (ok, title, text) => `<div class="conn-row"><i class="${ok ? 'connected' : ''}"></i><div><b>${title}</b><p>${text}</p></div></div>`;
+  $('#connections-content').innerHTML = row(c.treg, 'Treg (organic search)', c.treg ? 'A server token is configured. Live access is verified only when an approved request succeeds.' : 'No server token. Start the server with TREG_TOKEN in its environment; credentials never reach the browser. You can still import normalized research.')
+    + row(c.ads_package, 'AdRadar (Meta ads)', c.ads_package ? 'Normalizer ready. Live collection needs an adradar_collect tool granted to the executing agent; imports work now.' : 'Install the updated competitor-ad-research package.')
+    + row(c.agent, 'Local Codex worker', c.agent ? 'Enabled. Each button starts one bounded job; authentication and tool availability are checked when it runs.' : 'Not enabled. Use “Current Codex chat” handoffs, or restart with --enable-agent and an authenticated Codex CLI.')
+    + row(c.analysis_skill, 'video-audio-analysis skill', c.analysis_skill ? 'Installed for timed transcripts and frame analysis (inference needs separate approval).' : 'Not installed; breakdowns rely on supplied captions and local frames.')
+    + row(skills.length, 'Production skills', skills.length ? escapeHTML(skills.join(', ')) : 'None installed.')
+    + `<p class="small muted">Project data: <code>${escapeHTML(state.workspace)}</code></p><p class="small muted">Nothing publishes automatically. Search approval does not authorize media-generation spending.</p>`;
+  $('#connections-dialog').showModal();
+}
+
+// ── Events ───────────────────────────────────────────────────────────────────
+document.addEventListener('click', async e => {
+  const nav = e.target.closest('[data-view]'); if (nav) {switchView(nav.dataset.view); if (nav.dataset.searchTab) searchPanel(nav.dataset.searchTab === 'ads');}
+  const close = e.target.closest('[data-close]'); if (close) $('#' + close.dataset.close).close();
+  const open = e.target.closest('[data-open]'); if (open) openDetail(open.dataset.open);
+  const save = e.target.closest('[data-save]');
+  if (save) {const p = findRef(save.dataset.save); if (await action('save', {id:p.id, saved:!p.saved}, p.saved ? 'Removed from saved' : 'Saved') && $('#detail-dialog').open && detailId === p.id) renderDetail(findRef(p.id));}
+  const revise = e.target.closest('[data-revise]');
+  if (revise) {const job = state.jobs.find(j => j.id === revise.dataset.revise); openAdapt(job.payload.posts.map(p => p.id), `Revise the previous draft in jobs/${job.id}.\nOriginal direction: ${job.payload.instructions}\nRequested changes: `);}
+  const clear = e.target.closest('[data-clear-filter]'); if (clear) {const el = $('#' + clear.dataset.clearFilter); el.value = ''; renderCards(); $('#query').focus();}
+  if (e.target.closest('[data-reset-filters]')) {resetFilters(); renderCards();}
+  const jf = e.target.closest('[data-job-filter]'); if (jf) {jobFilter = jf.dataset.jobFilter; renderJobs();}
+  const copy = e.target.closest('[data-copy-id]'); if (copy) {try {await navigator.clipboard.writeText(copy.dataset.copyId); toast('Job ID copied');} catch {toast(copy.dataset.copyId);}}
+  if (e.target.tagName === 'DIALOG') {const r = e.target.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.target.close();} // backdrop click
 });
-document.addEventListener('change',e=>{if(e.target.dataset.select){e.target.checked?selected.add(e.target.dataset.select):selected.delete(e.target.dataset.select);renderSelection();}});
-$('#brief-form').addEventListener('input',()=>briefDirty=true);
-$('#plan-form').addEventListener('input',()=>planDirty=true);
-$('#brief-form').onsubmit=async e=>{e.preventDefault();try{if(await action('brief',{brief:readBrief()},'Brief saved. Previous search approval cleared.'))briefDirty=false;}catch(e){toast(e.message);}};
-$('#research-identity').onclick=async()=>{try{const brief=readBrief();if(!brief.sources.length)throw new Error('Add a website or social profile first');if(await action('brief',{brief},'Brief saved')){briefDirty=false;if(await action('research',{},'Identity research started'))switchView('production');}}catch(e){toast(e.message);}};
-$('#prepare-plan').onclick=async()=>{if(!briefValue('name')&&!state.brief.sources?.length){toast('Add your identity and links first');switchView('brief');return;}if(await action('prepare',{},'Search planning started'))switchView('production');};
-$('#plan-form').onsubmit=async e=>{e.preventDefault();if(await action('plan',{plan:readPlan()},'Plan saved. Review and approve this revision.')){planDirty=false;renderPlan();}};
-$('#approve-plan').onclick=async()=>{const current=readPlan();if(JSON.stringify(current)!==JSON.stringify(state.plan)){if(!await action('plan',{plan:current},'Plan saved'))return;}planDirty=false;await action('approve',{},'Search approved for one run');};
-$('#run-search').onclick=async()=>{if(JSON.stringify(readPlan())!==JSON.stringify(state.plan)){toast('Unsaved plan changes. Save and approve them before running.');return;}if(await action('search',{},'Approved collection started'))switchView('production');};
-$('#import-plan').onclick=async()=>{try{if(await action('plan',{plan:JSON.parse($('#plan-json').value)},'Plan loaded for review')){planDirty=false;renderPlan();}}catch(e){toast(e.message);}};
-$('#import-file').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;if(file.size>5e6)throw new Error('Import must be under 5 MB');const data=JSON.parse(await file.text());await action('import',Array.isArray(data)?{posts:data}:data.provenance?.provider==='adradar'?{adradar:data}:{posts:data.posts||[],ads:data.ads||[],analyses:data.analyses||{}},'Research imported');}catch(e){toast(e.message);}finally{e.target.value='';}};
-$('#analyze').onclick=async()=>{if(!allReferences().length)return toast('Collect or import references first');if(await action('analyze',{},'Fit analysis started'))switchView('production');};
-$('#all-posts').onclick=()=>setShelf('organic'); $('#ad-posts').onclick=()=>setShelf('ads'); $('#saved-posts').onclick=()=>setShelf('saved');
-$$('.filters input,.filters select').forEach(el=>el.addEventListener('input',renderCards));
-$('#clear-filters').onclick=()=>{$$('.filters input,.filters select').forEach(el=>el.value=el.id==='sort'?'newest':'');shortlist=false;renderCards();};
-$('#clear-selection').onclick=()=>{selected.clear();renderCards();}; $('#adapt-selected').onclick=()=>openAdapt([...selected]);
-$('#adapt-form').onsubmit=async e=>{e.preventDefault();const result=await action('produce',{ids:adaptIds,route:$('#production-route').value,instructions:$('#production-instructions').value},'Production job started');if(result){$('#adapt-dialog').close();switchView('production');}};
-$('#export').onclick=()=>{const blob=new Blob([JSON.stringify({schema_version:1,brief:state.brief,plan:state.plan,posts:state.posts.map(({performance,...p})=>p),ads:state.ads.map(({performance,...a})=>a),ad_plan:state.ad_plan,analyses:state.analyses,watchlist:state.watchlist,library_meta:state.library_meta,runs:state.runs},null,2)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='organic-research.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
-$('#connection-help').onclick=()=>{$('#connections-content').innerHTML=`<p><b>Treg:</b> ${state.connections.treg?'A server token is configured. Live access is verified when a catalog request succeeds.':'Start the server with TREG_TOKEN supplied in its environment. Credentials stay off the browser. Existing normalized research can be imported without Treg.'}</p><p><b>AdRadar:</b> ${state.connections.ads_package?'Normalizer ready. Live collection requires an adradar_collect tool granted to the executing agent; imports are available.':'Install the updated competitor-ad-research package.'}</p><p><b>Agent:</b> ${state.connections.agent?'Local Codex runner enabled. Each button starts a bounded job; authentication and tool availability are checked by the job.':'Start with --enable-agent and a working, authenticated Codex CLI to research and create content from the UI.'}</p><p><b>Installed production skills:</b> ${escapeHTML(Object.entries(state.connections.skills).filter(([,v])=>v).map(([k])=>k).join(', '))}</p><p><b>Project data:</b> ${escapeHTML(state.workspace)}</p><p>Nothing publishes automatically. Search approval does not authorize media-generation spending.</p>`;$('#connections-dialog').showModal();};
-$('#detail-dialog').addEventListener('close',()=>$('#detail-content').replaceChildren());
-(async()=>{try{token=(await(await fetch('/api/session')).json()).token;await refresh();setInterval(async()=>{try{await refresh();}catch(e){toast(e.message);}},2500);}catch(e){toast('Could not connect to the local studio: '+e.message);}})();
+document.addEventListener('change', e => {if (e.target.dataset.select) {e.target.checked ? selected.add(e.target.dataset.select) : selected.delete(e.target.dataset.select); renderSelection();}});
+$('#detail-dialog').addEventListener('close', () => {
+  $('#detail-content').replaceChildren();
+  const opener = detailId && ($(`#cards [data-open="${CSS.escape(detailId)}"]:not([tabindex="-1"])`) || $(`[data-open="${CSS.escape(detailId)}"]`));
+  detailId = null; opener?.focus({preventScroll:false});
+});
+$('#brief-form').addEventListener('input', () => {briefDirty = true; renderDirty();});
+$('#plan-form').addEventListener('input', () => {planDirty = true; renderDirty(); renderPlanStatus();});
+$('#ad-plan-form').addEventListener('input', () => {adPlanDirty = true; renderDirty(); renderAdPlanStatus();});
+$('#brief-form').onsubmit = async e => {e.preventDefault(); try {if (await action('brief', {brief:readBrief()}, 'Brief saved. Search approvals cleared.')) {briefDirty = false; renderBrief();}} catch (err) {toast(err.message, 'error');}};
+$('#research-identity').onclick = async () => {try {const brief = readBrief(); if (!brief.sources.length) throw new Error('Add a website or social profile first'); if (activeJob()) throw new Error('Another job is active. Wait for it to finish before starting research.'); if (await action('brief', {brief}, '')) {briefDirty = false; renderDirty(); await startJob('research', 'Identity research started');}} catch (err) {toast(err.message, 'error');}};
+$('#prepare-plan').onclick = async () => {if (!briefValue('name') && !state.brief.sources?.length) {toast('Add your identity and links first', 'error'); switchView('brief'); return;} await startJob('prepare', 'Search planning started');};
+$('#plan-form').onsubmit = async e => {e.preventDefault(); if (await action('plan', {plan:readPlan()}, 'Plan saved. Review and approve this revision.')) {planDirty = false; renderDirty(); renderPlan();}};
+$('#approve-plan').onclick = async () => {const current = readPlan(); if (JSON.stringify(current) !== JSON.stringify(state.plan)) {if (!await action('plan', {plan:current}, 'Plan saved')) return;} planDirty = false; renderDirty(); await action('approve', {}, 'Search approved for one run'); renderPlan();};
+$('#run-search').onclick = async () => {if (JSON.stringify(readPlan()) !== JSON.stringify(state.plan)) {toast('Unsaved plan changes. Save and approve them before running.', 'error'); return;} if (await action('search', {}, 'Approved collection started')) switchView('production');};
+$('#import-plan').onclick = async () => {try {if (await action('plan', {plan:JSON.parse($('#plan-json').value)}, 'Plan loaded for review')) {planDirty = false; renderDirty(); renderPlan();}} catch (err) {toast(err.message, 'error');}};
+$('#import-file').onchange = async e => {try {const file = e.target.files[0]; if (!file) return; if (file.size > 5e6) throw new Error('Import must be under 5 MB'); const data = JSON.parse(await file.text()); await action('import', Array.isArray(data) ? {posts:data} : data.provenance?.provider === 'adradar' ? {adradar:data} : {posts:data.posts || [], ads:data.ads || [], analyses:data.analyses || {}}, 'Research imported. Approvals are never imported.');} catch (err) {toast(err.message, 'error');} finally {e.target.value = '';}};
+$('#analyze').onclick = async () => {if (!allReferences().length) return toast('Collect or import references first', 'error'); await startJob('analyze', 'Fit analysis started');};
+$('#all-posts').onclick = () => setShelf('organic'); $('#ad-posts').onclick = () => setShelf('ads'); $('#saved-posts').onclick = () => setShelf('saved');
+function setShelf(value) {shortlist = value === 'saved'; shelf = value === 'saved' ? shelf : value; resetFilters(); renderCards();}
+filterControls().forEach(el => el.addEventListener('input', renderCards));
+$('#filters-toggle').onclick = () => {const panel = $('#filter-panel'); panel.hidden = !panel.hidden; $('#filters-toggle').setAttribute('aria-expanded', !panel.hidden); if (!panel.hidden) $('#filter-panel select:not([hidden])')?.focus();};
+$('#clear-filters').onclick = () => {resetFilters(); renderCards(); $('#query').focus();};
+$('#clear-selection').onclick = () => {selected.clear(); renderCards();};
+$('#adapt-selected').onclick = () => openAdapt([...selected]);
+$('#analyze-selected').onclick = () => openAnalysis([...selected]);
+$('#adapt-form').onsubmit = async e => {
+  e.preventDefault(); const chat = $('#adapt-runner').value === 'chat';
+  const body = {ids:adaptIds, route:$('#production-route').value, instructions:$('#production-instructions').value};
+  const result = await action(chat ? 'handoff' : 'produce', chat ? {kind:'produce', ...body} : body, chat ? 'Production handoff created' : 'Production job started');
+  if (!result) return;
+  if (chat) {$('#adapt-form').hidden = true; $('#adapt-handoff-box').hidden = false; $('#adapt-handoff').textContent = handoffText(result, 'produce');}
+  else {$('#adapt-dialog').close(); switchView('production');}
+};
+$('#copy-adapt-handoff').onclick = async () => {try {await navigator.clipboard.writeText($('#adapt-handoff').textContent); toast('Handoff prompt copied');} catch {toast('Select and copy the visible prompt', 'error');}};
+$('#analysis-form').onsubmit = async e => {
+  e.preventDefault(); const chat = $('#analysis-runner').value === 'chat';
+  const job = await action(chat ? 'handoff' : 'analyze_content', {kind:'analyze_content', ids:analysisIds, instructions:$('#analysis-instructions').value}, 'Content analysis started');
+  if (!job) return;
+  if (chat) {$('#analysis-form').hidden = true; $('#analysis-handoff').hidden = false; $('#copy-analysis-handoff').hidden = false; $('#analysis-handoff').textContent = handoffText(job, 'analyze');}
+  else {$('#analysis-dialog').close(); switchView('production');}
+};
+$('#copy-analysis-handoff').onclick = async () => {try {await navigator.clipboard.writeText($('#analysis-handoff').textContent); toast('Handoff prompt copied');} catch {toast('Select and copy the visible prompt', 'error');}};
+$('#export').onclick = () => {const blob = new Blob([JSON.stringify({schema_version:1, brief:state.brief, plan:state.plan, posts:state.posts.map(({performance,...p}) => p), ads:state.ads.map(({performance,...a}) => a), ad_plan:state.ad_plan, analyses:state.analyses, watchlist:state.watchlist, library_meta:state.library_meta, runs:state.runs}, null, 2)], {type:'application/json'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'organic-research.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('Export downloaded. Import restores references and breakdowns; approvals are never exported.');};
+$('#connection-help').onclick = showConnections;
+$('#organic-search-tab').onclick = () => searchPanel(false); $('#ad-search-tab').onclick = () => searchPanel(true);
+$('#ad-plan-form').onsubmit = async e => {e.preventDefault(); if (await action('ad_plan', {plan:readAdPlan()}, 'Ad scope saved; approval cleared')) {adPlanDirty = false; renderDirty(); renderSearch();}};
+$('#approve-ad-plan').onclick = async () => {if (canonical(readAdPlan()) !== canonical(state.ad_plan)) {toast('Save ad plan changes before approval', 'error'); return;} adPlanDirty = false; renderDirty(); await action('approve_ads', {}, 'Ad search approved for one collection');};
+$('#run-ad-search').onclick = async () => {if (canonical(readAdPlan()) !== canonical(state.ad_plan)) {toast('Save and approve changes before collection', 'error'); return;} if (await action('collect_ads', {}, 'AdRadar collection job started')) switchView('production');};
+$('#prepare-ad-plan').onclick = async () => {await startJob('prepare_ads', 'Advertiser scope research started');};
+document.addEventListener('keydown', e => {if (e.key === '/' && view === 'library' && !e.target.closest('input,textarea,select') && !$('dialog[open]')) {e.preventDefault(); $('#query').focus();}});
 
-function setShelf(value){shortlist=value==='saved';shelf=value==='saved'?shelf:value;$$('.filters input,.filters select').forEach(el=>el.value=el.id==='sort'?'newest':'');renderCards();}
-function openAdDetail(p){
-  const m=p.performance;
-  $('#detail-content').innerHTML=`<div class="detail-grid"><div><div class="embed-container" id="embed"><button class="primary" id="load-ad-media">Load returned media ▶</button><span class="small">Uses the media URL returned by AdRadar.</span></div><div id="ad-media-choices"></div><a class="source-link" href="${escapeHTML(p.url)}" target="_blank" rel="noopener noreferrer">${p.source_kind==='collection'?'Open collected advertiser library':'Open original Meta ad'} ↗</a><p class="small">Media may expire or be unavailable. The original library link remains available.</p></div><div class="detail-copy"><div class="eyebrow">META AD / ${escapeHTML(p.creator)}</div><h2>${escapeHTML(p.title)}</h2>${tags([p.country,p.category,p.industry,p.segment,p.format])}<div class="detail-metrics"><div><strong>${fmt(m.days_since_start)}</strong><small>days since start</small></div><div><strong>${p.active==null?'—':p.active?'Active':'Inactive'}</strong><small>at collection</small></div></div><p class="small">${escapeHTML(m.caveat)}</p><p class="meta">Collected ${escapeHTML(m.observed_at||'time unknown')} · Ad ${escapeHTML(p.ad_id)}</p><h4>Collected creative</h4><p>${escapeHTML(p.text||'Text unavailable')}</p><h4>Why it fits</h4><p>${escapeHTML(p.fit||'Run Analyze fit against your brief.')}</p><h4>Transferable pattern</h4><p>${escapeHTML(p.pattern||'Not analyzed yet.')}</p><button class="primary" id="adapt-one">Adapt for me ↗</button><details><summary>Evidence & observations</summary><pre>${escapeHTML(JSON.stringify({evidence:p.evidence,observations:p.observations,media_status:p.media_status},null,2))}</pre></details></div></div>`;
-  const load=index=>{const box=$('#embed');box.replaceChildren();const media=p.media[index];if(!media||!safeHTTPS(media.url)){box.textContent='No playable media returned. Open the original library link.';return;}let el;if(media.type==='video'){el=document.createElement('video');el.controls=true;el.preload='metadata';}else if(media.type==='image'){el=document.createElement('img');el.alt='Collected ad creative';}else{box.textContent='Unsupported media type. Open the original library link.';return;}el.src=safeHTTPS(media.url);el.referrerPolicy='no-referrer';el.addEventListener('error',()=>{box.textContent='Media unavailable. Open the original library link.';});box.append(el);};
-  $('#load-ad-media').onclick=()=>load(0);$('#ad-media-choices').innerHTML=p.media.map((_,i)=>`<button class="quiet" data-media-index="${i}">Media ${i+1}</button>`).join('');$$('[data-media-index]').forEach(b=>b.onclick=()=>load(Number(b.dataset.mediaIndex)));
-  $('#adapt-one').onclick=()=>{$('#detail-dialog').close();openAdapt([p.id]);};addBreakdown(p);$('#detail-dialog').showModal();
-}
-function renderAdPlan(){const p=state.ad_plan,f=$('#ad-plan-form');if(p)for(const k of ['advertiser','page_id','page_id_source','country','max_scrolls','goal'])f.elements[k].value=p[k];const approved=state.ad_approval&&!state.ad_approval.used;$('#approve-ad-plan').disabled=!p||approved;$('#run-ad-search').disabled=!approved;$('#ad-approval-status').textContent=approved?'Approved for one collection':state.ad_approval?.used?'Previous approval used':'Save and approve the advertiser scope';}
-function readAdPlan(){const p=Object.fromEntries(new FormData($('#ad-plan-form')));p.max_scrolls=Number(p.max_scrolls);return p;}
-function searchPanel(ads){$('#organic-search-panel').hidden=ads;$('#ad-search-panel').hidden=!ads;$('#organic-search-tab').classList.toggle('selected',!ads);$('#ad-search-tab').classList.toggle('selected',ads);if(ads&&!adPlanDirty)renderAdPlan();}
-$('#organic-search-tab').onclick=()=>searchPanel(false);$('#ad-search-tab').onclick=()=>searchPanel(true);
-$('#ad-plan-form').addEventListener('input',()=>adPlanDirty=true);
-$('#ad-plan-form').onsubmit=async e=>{e.preventDefault();if(await action('ad_plan',{plan:readAdPlan()},'Ad scope saved; approval cleared')){adPlanDirty=false;renderAdPlan();}};
-$('#approve-ad-plan').onclick=async()=>{if(canonical(readAdPlan())!==canonical(state.ad_plan)){toast('Save ad plan changes before approval');return;}adPlanDirty=false;await action('approve_ads',{},'Ad search approved for one collection');};
-$('#run-ad-search').onclick=async()=>{if(canonical(readAdPlan())!==canonical(state.ad_plan)){toast('Save and approve changes before collection');return;}if(await action('collect_ads',{},'AdRadar collection job started'))switchView('production');};
-$('#prepare-ad-plan').onclick=async()=>{if(await action('prepare_ads',{},'Advertiser scope research started'))switchView('production');};
-
-
-function activityMatches(p){
-  const activity=$('#freshness').value, meta=state.library_meta?.[p.id]||{}, followers=p.creator_followers;
-  if(activity==='unseen'&&meta.seen_at)return false;
-  if(activity==='today'&&meta.added_at?.slice(0,10)!==new Date().toISOString().slice(0,10))return false;
-  if(activity==='watching'&&!isWatched(p))return false;
-  const size=$('#account-size').value;
-  return !size || (size==='unknown'?followers==null:size==='small'?followers!=null&&followers<50000:followers!=null&&followers>=50000);
-}
-function isWatched(p){return (state.watchlist||[]).some(w=>w.platform===p.platform&&w.creator===p.creator);}
-function renderIntelligence(posts){
-  const ids=new Set(posts.map(p=>p.id));
-  const groups=(state.format_groups||[]).filter(g=>g.post_ids.some(id=>ids.has(id)));
-  $('#intelligence').innerHTML=`<div class="intelligence-heading"><h3>Patterns in your library</h3><span>${(state.watchlist||[]).length} watched creators · refreshes need an approved search</span></div>`+(groups.length?'<div class="pattern-grid">'+groups.map(g=>`<article class="pattern-card"><span class="eyebrow">${escapeHTML(g.distribution)}</span><h4>${escapeHTML(g.key)}</h4><p>${g.creator_count} distinct platform/accounts · ${g.post_ids.length} references</p><p>${g.measured_count?`${g.above_baseline_count} of ${g.measured_count} measured references above baseline`:'Comparable performance unavailable'}</p><small>${escapeHTML(g.label)} · inferred grouping; full-library counts</small><div>${g.post_ids.map(id=>`<button class="text-button" data-open="${escapeHTML(id)}">${escapeHTML(allReferences().find(p=>p.id===id)?.creator||'Reference')} ↗</button>`).join(' ')}</div></article>`).join('')+'</div>':'<p class="small">Analyze reference content to identify shared hooks and formats. Groups reflect collected evidence, not market-wide trend claims.</p>');
-}
-let analysisIds=[];
-function openAnalysis(ids){analysisIds=ids;$('#analysis-form').hidden=false;$('#analysis-handoff').hidden=true;$('#copy-analysis-handoff').hidden=true;$('#analysis-runner').value=state.connections.agent?'worker':'chat';$('#analysis-instructions').value='';$('#analysis-dialog').showModal();}
-$('#analyze-selected').onclick=()=>openAnalysis([...selected]);
-$('#analysis-form').onsubmit=async e=>{e.preventDefault();const chat=$('#analysis-runner').value==='chat';const job=await action(chat?'handoff':'analyze_content',{kind:'analyze_content',ids:analysisIds,instructions:$('#analysis-instructions').value},'Content analysis started');if(!job)return;if(chat){$('#analysis-form').hidden=true;$('#analysis-handoff').hidden=false;$('#copy-analysis-handoff').hidden=false;$('#analysis-handoff').textContent=`$daily-content\n$video-audio-analysis\nComplete the Content Studio analyze_content handoff ${job.id}. Read ${job.directory}/input.json and prompt.txt. Use the running studio bridge at ${state.workspace}/.runtime.json to complete the job with evidence-backed analyses. Do not leave the job running if access is missing; return needs_input with exact requirements. No paid inference is approved by this handoff.`;}else{$('#analysis-dialog').close();switchView('production');}};
-$('#copy-analysis-handoff').onclick=async()=>{try{await navigator.clipboard.writeText($('#analysis-handoff').textContent);toast('Handoff prompt copied');}catch{toast('Select and copy the visible prompt');}};
-function addBreakdown(p){
-  const a=state.analyses?.[p.id], holder=document.createElement('section');holder.className='breakdown';
-  const rank=state.cohort_rankings?.[p.id];
-  const job=a&&state.jobs.find(j=>j.id===a.job_id), artifacts=job?.artifacts||[], playable=artifacts.find(f=>/\.(mp4|webm)$/i.test(f.path));
-  const labels={hook:'Hook',spoken_opening:'Spoken first line',opening_visual:'First two seconds',caption:'Caption',format:'Format',cta:'Call to action',pattern:'The transferable move',performance_hypothesis:'Why it may have performed — hypothesis',adaptation_script:'Your original adaptation'};
-  holder.innerHTML=`<div class="breakdown-toolbar"><button class="primary" id="analyze-reference">${a?'Re-analyze content':'Analyze content'}</button><button class="secondary" id="watch-reference" ${p.creator?'':'disabled'}>${isWatched(p)?'Unwatch creator':'Watch creator'}</button><button class="quiet" id="copy-reference">Copy agent brief</button></div>`+(!a?'<p>No content breakdown yet. Analyze accessible media/captions to reveal the opening, transcript and timed structure.</p>':`<div class="eyebrow">CONTENT BREAKDOWN · ${escapeHTML(a.status)} · ${date(a.analyzed_at)}</div><div class="breakdown-grid">${Object.entries(labels).map(([key,label])=>`<section><h4>${label}</h4><p>${escapeHTML(a[key]?.text||'Unknown — evidence not available')}</p>${a[key]?`<small>${escapeHTML(a[key].kind)} · ${escapeHTML(a[key].evidence_ids.join(', '))}</small>`:''}</section>`).join('')}</div><h4>Timed beats</h4>${(a.beats||[]).map(b=>`<div class="beat"><button class="quiet" data-seek="${b.start}" ${playable?'':'disabled'}>${b.start}s–${b.end}s</button><p>${escapeHTML(b.text)}<small>${escapeHTML(b.kind)} · ${escapeHTML(b.evidence_ids.join(', '))}</small></p></div>`).join('')||'<p>Verified beat timings unavailable.</p>'}${!playable?'<p class="small">Timestamp playback requires a returned local video preview. Use the original platform player otherwise.</p>':''}<h4>Transcript</h4><input id="transcript-query" type="search" aria-label="Search transcript" placeholder="Find words in the transcript…"><div id="transcript-lines">${(a.transcript||[]).map(t=>`<p data-transcript-text="${escapeHTML(t.text.toLowerCase())}"><b>${t.start==null?'Timing unavailable':t.start+'s–'+t.end+'s'}</b> ${escapeHTML(t.text)}</p>`).join('')||'<p>Transcript unavailable.</p>'}</div><h4>Evidence & gaps</h4><ul>${(a.gaps||[]).map(g=>`<li>${escapeHTML(g)}</li>`).join('')}</ul><details><summary>Inspect source evidence</summary><pre>${escapeHTML(JSON.stringify(a.evidence,null,2))}</pre></details><div class="analysis-assets">${artifacts.map(f=>`<a href="${escapeHTML(f.url)}" target="_blank" rel="noopener">${escapeHTML(f.label)} ↗</a>`).join(' ')}</div>`);
-  if(a&&a.brief_hash!==state.brief_hash){const warning=document.createElement('p');warning.className='notice';warning.textContent='This breakdown was made for a different or unknown brief. Re-analyze fit before using its adaptation script.';holder.prepend(warning);}
-  if(rank){const rankNote=document.createElement('p');rankNote.textContent=`Rank ${rank.rank} of ${rank.sample_size} in collected ${rank.category} references. ${rank.scope}`;holder.prepend(rankNote);}
-  $('#detail-content').append(holder);
-  if(playable){const video=document.createElement('video');video.controls=true;video.preload='metadata';video.src=playable.url;video.id='analysis-preview';$('#embed').replaceChildren(video);}
-  $('#analyze-reference').onclick=()=>{$('#detail-dialog').close();openAnalysis([p.id]);};
-  $('#watch-reference').onclick=async()=>{if(await action('watch',{id:p.id,watching:!isWatched(p)},'Watchlist updated'))$('#watch-reference').textContent=isWatched(p)?'Unwatch creator':'Watch creator';};
-  $('#copy-reference').onclick=async()=>{const text=`$daily-content\nUse this reference to create an original adaptation for the current approved brief.\nSource: ${p.url}\nReference ID: ${p.id}\nBreakdown: ${JSON.stringify(a||{status:'not_analyzed'})}\nDo not copy source footage or unverified claims. Use the Content Studio bridge for production.`;try{await navigator.clipboard.writeText(text);toast('Agent brief copied');}catch{toast('Clipboard unavailable; export research to share the breakdown');}};
-  if($('#transcript-query'))$('#transcript-query').oninput=e=>$$('[data-transcript-text]',holder).forEach(row=>row.hidden=!row.dataset.transcriptText.includes(e.target.value.toLowerCase()));
-  $$('[data-seek]',holder).forEach(b=>b.onclick=()=>{const video=$('#analysis-preview');if(video)video.currentTime=Number(b.dataset.seek);});
-}
+// ── Boot ─────────────────────────────────────────────────────────────────────
+(async () => {
+  if (matchMedia('(max-width: 820px)').matches) $('#intelligence').open = false; // keep cards above the fold on phones
+  try {await session(); await refresh();}
+  catch (e) {setOffline('Could not connect to the local studio: ' + e.message); $('#loading').hidden = true;}
+  setInterval(async () => {try {await refresh();} catch {/* offline banner already shown */}}, 2500);
+})();
