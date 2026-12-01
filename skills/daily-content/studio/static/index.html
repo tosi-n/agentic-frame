@@ -1,62 +1,213 @@
 <!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Content Studio · Agentic Frame</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
-<body>
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
+<title>Content Studio · Agentic Frame</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script>
+</head>
+<body class="is-loading">
+<a class="skip-link" href="#main">Skip to content</a>
 <aside class="rail">
-  <a class="brand" href="/" aria-label="Content Studio home"><span class="mark">o<span>↗</span></span><span>content<span class="brand-small">STUDIO / AGENTIC FRAME</span></span></a>
-  <div class="rail-label">YOUR WORKSPACE</div>
+  <a class="brand" href="/" aria-label="Content Studio home"><span class="brand-mark" aria-hidden="true">c<i></i></span><span class="brand-word">Content Studio<small>Agentic Frame</small></span></a>
   <nav aria-label="Studio navigation">
-    <button data-view="brief"><span>01</span>Identity & brief</button>
-    <button data-view="search"><span>02</span>Search plan</button>
-    <button data-view="library" class="active"><span>03</span>Discovery library <b id="nav-count">0</b></button>
-    <button data-view="production"><span>04</span>Production <b id="job-count">0</b></button>
+    <button data-view="brief"><span class="step">01</span><span class="nav-label">Identity</span><i class="dirty-dot" id="brief-dirty" title="Unsaved brief changes" hidden></i></button>
+    <button data-view="search"><span class="step">02</span><span class="nav-label">Search</span><i class="dirty-dot" id="plan-dirty" title="Unsaved plan changes" hidden></i></button>
+    <button data-view="library" class="active" aria-current="page"><span class="step">03</span><span class="nav-label">Discovery</span><b id="nav-count" aria-label="references">0</b></button>
+    <button data-view="production"><span class="step">04</span><span class="nav-label">Production</span><b id="job-count" class="is-zero" aria-label="active jobs">0</b></button>
   </nav>
-  <div class="rail-bottom"><div class="connection"><i id="agent-dot"></i><span id="agent-status">Checking agent</span></div><div class="connection"><i id="treg-dot"></i><span id="treg-status">Checking Treg</span></div><button id="connection-help" class="text-button">Connection details ↗</button><p>YOUR IDEAS. YOUR CONTEXT.<br>YOUR NEXT ORIGINAL.</p></div>
+  <div class="rail-bottom">
+    <div class="rail-label">Connections</div>
+    <div class="connection"><i id="agent-dot"></i><span id="agent-status">Checking agent…</span></div>
+    <div class="connection"><i id="treg-dot"></i><span id="treg-status">Checking Treg…</span></div>
+    <div class="connection"><i id="ads-dot"></i><span id="ads-status">Checking ads package…</span></div>
+    <button id="connection-help" class="text-button">Connection details</button>
+  </div>
 </aside>
-<main>
-  <header><div><span class="live-dot"></span> LOCAL WORKSPACE <span class="slash">/</span> <strong id="workspace-name">Your next chapter</strong></div><button id="export" class="quiet">Export research ↓</button></header>
-  <section id="library-view" class="view">
-    <div class="eyebrow">OBSERVE THE PATTERN. MAKE IT YOURS.</div>
-    <div class="title-row"><div><h1>A little signal.<br>A lot of possibility.</h1><p class="lede">Study organic breakouts and competitor ads. Understand the creative.<br>Turn the right reference into something only you could make.</p></div><button class="primary" data-view="search">Find fresh signals <span>↗</span></button></div>
-    <div class="stats"><div><strong id="post-count">0</strong><span>references in your library</span></div><div><strong id="breakout-count">0</strong><span id="metric-label">measured above baseline</span></div><div><strong id="saved-count">0</strong><span>saved for a closer look</span></div><div class="stats-note"><span>BUILT ON EVIDENCE</span><p>Real observations.<br>Unknown stays unknown.</p></div></div>
-    <div class="library-toolbar"><div class="tabs"><button id="all-posts" class="selected">Organic</button><button id="ad-posts">Meta ads</button><button id="saved-posts">Saved</button></div><div class="toolbar-actions"><button id="analyze" class="quiet">Analyze fit</button><label class="quiet import-label">Import research<input type="file" id="import-file" accept="application/json,.json" hidden></label></div></div>
-    <div class="filters"><input id="query" type="search" placeholder="Search hooks, creators, ideas…" aria-label="Search posts"><select id="platform" aria-label="Platform"><option value="">All platforms</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="meta">Meta ads</option></select><select id="category" aria-label="Category"><option value="">All categories</option></select><select id="industry" aria-label="Industry"><option value="">All industries</option></select><select id="segment" aria-label="Brand segment"><option value="">All segments</option></select><select id="format" aria-label="Format"><option value="">All formats</option></select><select id="publisher" aria-label="Publisher"><option value="">All publishers</option><option value="creator">Creators</option><option value="brand">Brands</option><option value="unknown">Unknown publisher</option></select><select id="distribution" aria-label="Distribution"><option value="">Organic + unverified</option><option value="organic">Verified organic</option><option value="unknown">Distribution unknown</option></select><select id="advertiser" aria-label="Advertiser" hidden><option value="">All advertisers</option></select><select id="country" aria-label="Country" hidden><option value="">All countries</option></select><select id="ad-status" aria-label="Ad status" hidden><option value="">Any ad status</option><option value="active">Observed active</option><option value="inactive">Observed inactive</option><option value="unknown">Unknown status</option></select><select id="freshness" aria-label="Library activity"><option value="">All references</option><option value="unseen">Unseen</option><option value="today">Added today (UTC)</option><option value="watching">Watched creators</option></select><select id="account-size" aria-label="Account size"><option value="">Any account size</option><option value="small">Under 50k followers</option><option value="large">50k+ followers</option><option value="unknown">Followers unknown</option></select><select id="sort" aria-label="Sort posts"><option value="newest">Recently published</option><option value="views">Most views</option><option value="multiple">Highest multiple</option><option value="views_per_hour">Fastest growth</option><option value="days_since_start">Days since ad start</option></select></div>
-    <div class="results-line"><span id="result-count">Your library is ready for its first signal</span><button id="clear-filters" class="text-button">Reset filters</button></div>
-    <section id="intelligence" class="intelligence" aria-label="Format intelligence"></section><div id="cards" class="cards"></div>
-    <div id="empty" class="empty"><div class="empty-art"><div class="paper one">THE HOOK<span>↗</span></div><div class="paper two">YOUR VERSION<span>✳</span></div></div><div><span class="eyebrow">START WITH WHO YOU ARE</span><h2>Your next original<br>starts with a good reference.</h2><p>Add a website or social profile. Review the brief, approve a search, then explore your first collection.</p><button class="primary" data-view="brief">Build my brief ↗</button><p class="small">Already have research? Import a normalized library above.</p></div></div>
-    <div id="selection-bar" class="selection-bar" hidden><span id="selection-count"></span><button id="clear-selection" class="quiet">Clear</button><button id="analyze-selected" class="quiet">Analyze content</button><button id="adapt-selected" class="primary">Adapt for me ↗</button></div>
-  </section>
-  <section id="brief-view" class="view" hidden>
-    <div class="eyebrow">01 / CONTEXT BEFORE CONTENT</div><h1>What makes<br>this yours?</h1><p class="lede">A company, a product, a personal brand—or a little of each.<br>Start with your links. The agent proposes the brief; you decide.</p>
-    <form id="brief-form" class="form-grid"><label>Name<input name="name" placeholder="Brand, product or creator name"></label><label>Identity<select name="identity"><option value="unknown">Let the research establish this</option><option>company</option><option>brand</option><option>product</option><option>creator</option><option>founder</option><option>entrepreneur</option><option>mixed</option></select></label><label class="span-2">Website & social profiles<textarea name="sources" rows="3" placeholder="https://your-website.com&#10;https://www.instagram.com/your-profile/"></textarea></label><label>Audience<textarea name="audience" placeholder="Who should care? Leave blank to research."></textarea></label><label>Primary goal<textarea name="goal" placeholder="Authority, followers, qualified leads, sales…"></textarea></label><label>Positioning & proof<textarea name="positioning" placeholder="Your point of view, expertise or product proof"></textarea></label><label>Constraints<textarea name="constraints" placeholder="Language, market, time, assets, boundaries…"></textarea></label><div class="span-2 actions"><button class="primary" type="submit">Save brief</button><button type="button" id="research-identity" class="secondary">Research from my links ↗</button><button type="button" class="quiet" data-view="search">Review search plan →</button></div></form>
-    <div id="brief-evidence" class="evidence-panel"></div>
-  </section>
-  <section id="search-view" class="view" hidden>
-    <div class="eyebrow">02 / A SEARCH WITH INTENTION</div><h1>Approve the direction.<br>Then follow the signal.</h1><p class="lede">Review who, what and where we’ll search. Your approval covers<br>this exact plan and its maximum collection cost—one run at a time.</p>
-    <div class="tabs"><button id="organic-search-tab" class="selected">Organic · Treg</button><button id="ad-search-tab">Meta ads · AdRadar</button></div><div id="organic-search-panel"><div class="plan-top"><button id="prepare-plan" class="primary">Prepare a search plan ↗</button><span>Uses your saved brief and available Treg catalog.</span></div>
-    <div id="plan-empty" class="notice">No plan yet. Save a brief, then ask the agent to prepare a bounded organic search.</div>
-    <form id="plan-form" class="form-grid" hidden><label>Audience<textarea name="audience"></textarea></label><label>Goal<textarea name="goal"></textarea></label><label>Categories<input name="categories" placeholder="Comma-separated"></label><label>Industries<input name="industries" placeholder="Comma-separated"></label><label>Brand / creator segments<input name="segments" placeholder="Comma-separated"></label><label>Search terms<input name="keywords" placeholder="Comma-separated"></label><label>Platforms<input name="platforms" placeholder="instagram, tiktok"></label><label>Date range<input name="date_range" placeholder="Explicit date window"></label><label>Maximum posts<input name="max_posts" type="number" min="1" max="500"></label><label>Maximum collection cost (USD)<input name="budget" type="number" min="0" step="0.001"></label><div class="span-2"><p id="request-summary" class="notice"></p><details><summary>Collection details & exact requests</summary><pre id="request-details"></pre></details></div><div class="span-2 actions"><button type="submit" class="secondary">Save changes</button><button type="button" id="approve-plan" class="primary">Approve this search</button><button type="button" id="run-search" class="primary">Run approved search ↗</button><span id="approval-status"></span></div></form>
-    <details class="advanced"><summary>Import a prepared search plan</summary><p>Use an agent-prepared JSON plan with inspected read-only endpoints, response mappings and prices.</p><textarea id="plan-json" rows="5" aria-label="Search plan JSON" placeholder="Paste plan JSON"></textarea><button id="import-plan" class="secondary">Load plan for review</button></details>
+<main id="main" tabindex="-1">
+  <header class="topbar">
+    <div class="crumb"><span class="live-dot" aria-hidden="true"></span><span class="crumb-label">Workspace</span><strong id="workspace-name">Loading…</strong></div>
+    <div class="topbar-actions"><label class="btn ghost small import-label" title="Import a normalized library, an AdRadar result or a studio export">Import<input type="file" id="import-file" accept="application/json,.json" hidden></label><button id="export" class="btn ghost small" title="Download brief, plan, references, breakdowns and run summaries">Export</button></div>
+  </header>
+  <div id="offline-banner" class="banner danger" role="alert" hidden></div>
+
+  <section id="library-view" class="view" aria-labelledby="library-title">
+    <div class="view-head">
+      <div class="view-title"><span class="kicker">03 · Discovery</span><h1 id="library-title">Reference library</h1></div>
+      <dl class="stats">
+        <div><dt>References</dt><dd id="post-count">—</dd></div>
+        <div><dt id="metric-label">Above creator baseline</dt><dd id="breakout-count">—</dd></div>
+        <div><dt>Saved</dt><dd id="saved-count">—</dd></div>
+        <div><dt>Watched creators</dt><dd id="watch-count">—</dd></div>
+      </dl>
+      <div class="head-actions"><button id="analyze" class="btn ghost" title="Classify fit and transferable patterns against the saved brief. Metrics are never changed.">Analyze fit</button><button class="btn primary" data-view="search">Find fresh signals</button></div>
     </div>
+
+    <div class="shelf" role="tablist" aria-label="Library shelves">
+      <button id="all-posts" role="tab" class="selected" aria-selected="true">Organic <span class="count" id="count-organic">0</span></button>
+      <button id="ad-posts" role="tab" aria-selected="false">Meta ads <span class="count" id="count-ads">0</span></button>
+      <button id="saved-posts" role="tab" aria-selected="false">Saved <span class="count" id="count-saved">0</span></button>
+      <span class="shelf-note" id="shelf-note">Organic and distribution-unverified posts. Paid posts are excluded.</span>
+    </div>
+
+    <div class="filters" role="search">
+      <div class="filter-row">
+        <label class="search-field"><span class="sr-only">Search references</span><input id="query" type="search" placeholder="Search hooks, creators, patterns…" aria-label="Search references"></label>
+        <label class="inline-field"><span>Sort</span><select id="sort" aria-label="Sort references"><option value="newest">Recently published</option><option value="views">Most views</option><option value="multiple">Highest multiple vs creator baseline</option><option value="views_per_hour">Fastest measured growth</option><option value="days_since_start">Days since ad start</option></select></label>
+        <label class="inline-field"><span>Show</span><select id="freshness" aria-label="Library activity"><option value="">All references</option><option value="unseen">Unseen in this studio</option><option value="today">Added to studio today (UTC)</option><option value="watching">Watched creators</option></select></label>
+        <button id="filters-toggle" class="btn ghost" aria-expanded="false" aria-controls="filter-panel">Filters <span class="count" id="filter-count" hidden>0</span></button>
+      </div>
+      <div id="filter-panel" class="filter-panel" hidden>
+        <label><span>Platform</span><select id="platform"><option value="">All platforms</option><option value="instagram">Instagram</option><option value="tiktok">TikTok</option><option value="meta">Meta ads</option></select></label>
+        <label><span>Category</span><select id="category"><option value="">All categories</option></select></label>
+        <label><span>Industry</span><select id="industry"><option value="">All industries</option></select></label>
+        <label><span>Segment</span><select id="segment"><option value="">All segments</option></select></label>
+        <label><span>Format</span><select id="format"><option value="">All formats</option></select></label>
+        <label data-organic-only><span>Publisher</span><select id="publisher"><option value="">All publishers</option><option value="creator">Creators</option><option value="brand">Brands</option><option value="unknown">Publisher unknown</option></select></label>
+        <label data-organic-only><span>Distribution</span><select id="distribution"><option value="">Organic + unverified</option><option value="organic">Verified organic</option><option value="unknown">Distribution unknown</option></select></label>
+        <label><span>Account size</span><select id="account-size"><option value="">Any account size</option><option value="small">Under 50k followers (evidenced)</option><option value="large">50k+ followers (evidenced)</option><option value="unknown">Followers unknown</option></select></label>
+        <label data-ads-only><span>Advertiser</span><select id="advertiser"><option value="">All advertisers</option></select></label>
+        <label data-ads-only><span>Country</span><select id="country"><option value="">All countries</option></select></label>
+        <label data-ads-only><span>Ad status</span><select id="ad-status"><option value="">Any ad status</option><option value="active">Observed active</option><option value="inactive">Observed inactive</option><option value="unknown">Status unknown</option></select></label>
+      </div>
+      <div class="results-line"><span id="result-count" aria-live="polite">Loading library…</span><div id="active-filters" class="active-filters"></div><button id="clear-filters" class="text-button" hidden>Reset filters</button></div>
+    </div>
+
+    <details id="intelligence" class="intelligence" open hidden>
+      <summary><span class="kicker">Format groups</span><span id="intelligence-note" class="muted"></span></summary>
+      <div id="pattern-list" class="pattern-strip"></div>
+    </details>
+
+    <div id="loading" class="card-grid skeleton-grid" aria-hidden="true"><div></div><div></div><div></div><div></div><div></div><div></div></div>
+    <div id="cards" class="card-grid"></div>
+
+    <div id="empty" class="empty" hidden>
+      <div class="empty-art" aria-hidden="true"><span class="sheet a">hook</span><span class="sheet b">beat</span><span class="sheet c">yours</span></div>
+      <div class="empty-copy">
+        <span class="kicker">Start with who you are</span>
+        <h2>Your library is empty.</h2>
+        <ol class="steps-list"><li><b>Identity</b> — add your website or social profiles and review the brief.</li><li><b>Search</b> — review and approve one bounded search.</li><li><b>Discovery</b> — study references, then adapt one into an original.</li></ol>
+        <div class="actions"><button class="btn primary" data-view="brief">Build my brief</button><span class="muted">or use <b>Import</b> above for existing normalized research.</span></div>
+      </div>
+    </div>
+
+    <div id="selection-bar" class="selection-bar" role="region" aria-label="Selected references" hidden>
+      <span id="selection-count"></span>
+      <button id="clear-selection" class="btn ghost small">Clear</button>
+      <button id="analyze-selected" class="btn ghost small">Analyze content</button>
+      <button id="adapt-selected" class="btn primary small">Adapt for me</button>
+    </div>
+  </section>
+
+  <section id="brief-view" class="view" aria-labelledby="brief-title" hidden>
+    <div class="view-head compact">
+      <div class="view-title"><span class="kicker">01 · Identity</span><h1 id="brief-title">Identity &amp; brief</h1><p class="sub">A company, product, brand, founder or creator — or several. The agent proposes; you decide. Saving clears search approvals.</p></div>
+    </div>
+    <div class="split">
+      <form id="brief-form" class="panel form-grid">
+        <label>Name<input name="name" placeholder="Brand, product or creator name" autocomplete="organization"></label>
+        <label>Identity<select name="identity"><option value="unknown">Let the research establish this</option><option>company</option><option>brand</option><option>product</option><option>creator</option><option>founder</option><option>entrepreneur</option><option>mixed</option></select></label>
+        <label class="span-2">Website &amp; social profiles <small>One HTTPS URL per line</small><textarea name="sources" rows="3" placeholder="https://your-website.com&#10;https://www.instagram.com/your-profile/"></textarea></label>
+        <label>Audience<textarea name="audience" placeholder="Who should care? Leave blank to research."></textarea></label>
+        <label>Primary goal<textarea name="goal" placeholder="Authority, followers, qualified leads, sales…"></textarea></label>
+        <label>Positioning &amp; proof<textarea name="positioning" placeholder="Point of view, expertise or product proof"></textarea></label>
+        <label>Constraints<textarea name="constraints" placeholder="Language, market, time, assets, boundaries…"></textarea></label>
+        <div class="span-2 actions form-actions"><button class="btn primary" type="submit">Save brief</button><button type="button" id="research-identity" class="btn accent">Research from my links</button><button type="button" class="btn ghost" data-view="search">Review search plan →</button><span id="brief-status" class="form-status" aria-live="polite"></span></div>
+      </form>
+      <aside class="panel evidence-aside" aria-labelledby="evidence-title">
+        <h2 id="evidence-title" class="panel-title">Evidence</h2>
+        <p class="muted small">Each field is labelled observed, inferred, unknown or user-supplied. Editing a field drops its evidence on save.</p>
+        <div id="brief-evidence"></div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="search-view" class="view" aria-labelledby="search-title" hidden>
+    <div class="view-head compact">
+      <div class="view-title"><span class="kicker">02 · Search</span><h1 id="search-title">Search plans</h1><p class="sub">Approval covers one exact brief + plan revision and one bounded run. Any edit clears it.</p></div>
+    </div>
+    <div class="shelf" role="tablist" aria-label="Search sources"><button id="organic-search-tab" role="tab" class="selected" aria-selected="true">Organic · Treg</button><button id="ad-search-tab" role="tab" aria-selected="false">Meta ads · AdRadar</button></div>
+
+    <div id="organic-search-panel">
+      <ol class="stepper" id="organic-steps" aria-label="Organic search progress"></ol>
+      <div class="plan-top"><button id="prepare-plan" class="btn accent">Prepare a search plan</button><span class="muted">Agent inspects the Treg catalog using your saved brief. It cannot collect or spend.</span></div>
+      <div id="plan-empty" class="notice">No plan yet. Save a brief, then prepare a plan — or load a prepared JSON plan below.</div>
+      <form id="plan-form" class="panel form-grid" hidden>
+        <label>Audience<textarea name="audience"></textarea></label>
+        <label>Goal<textarea name="goal"></textarea></label>
+        <label>Categories<input name="categories" placeholder="Comma-separated"></label>
+        <label>Industries<input name="industries" placeholder="Comma-separated"></label>
+        <label>Brand / creator segments<input name="segments" placeholder="Comma-separated"></label>
+        <label>Search terms<input name="keywords" placeholder="Comma-separated"></label>
+        <label>Platforms<input name="platforms" placeholder="instagram, tiktok"></label>
+        <label>Date range <small>Inclusive UTC dates</small><input name="date_range" placeholder="YYYY-MM-DD/YYYY-MM-DD"></label>
+        <label>Maximum posts<input name="max_posts" type="number" min="1" max="500"></label>
+        <label>Maximum collection cost (USD)<input name="budget" type="number" min="0" step="0.001"></label>
+        <div class="span-2"><p id="request-summary" class="notice"></p><details class="disclosure"><summary>Exact requests &amp; response mappings</summary><pre id="request-details"></pre></details></div>
+        <div class="span-2 actions form-actions"><button type="submit" class="btn ghost">Save changes</button><button type="button" id="approve-plan" class="btn primary">Approve this search</button><button type="button" id="run-search" class="btn accent">Run approved search</button><span id="approval-status" class="form-status" aria-live="polite"></span></div>
+        <p id="run-search-hint" class="span-2 hint" hidden></p>
+      </form>
+      <details class="disclosure panel"><summary>Import a prepared search plan</summary><p class="muted small">Use an agent-prepared JSON plan with inspected read-only endpoints, response mappings and prices. It loads for review; it is not approved.</p><textarea id="plan-json" rows="5" aria-label="Search plan JSON" placeholder="Paste plan JSON"></textarea><button id="import-plan" class="btn ghost">Load plan for review</button></details>
+    </div>
+
     <div id="ad-search-panel" hidden>
-      <div class="plan-top"><button id="prepare-ad-plan" class="primary">Research advertiser scope ↗</button><span>Verify the advertiser and page ID before collection.</span></div>
-      <form id="ad-plan-form" class="form-grid">
-        <label>Advertiser name<input name="advertiser" required></label><label>Verified Meta page ID<input name="page_id" inputmode="numeric" pattern="[0-9]{1,32}" required></label>
+      <ol class="stepper" id="ad-steps" aria-label="Meta ad search progress"></ol>
+      <div class="plan-top"><button id="prepare-ad-plan" class="btn accent">Research advertiser scope</button><span class="muted">Verifies the advertiser and numeric page ID before any collection.</span></div>
+      <form id="ad-plan-form" class="panel form-grid">
+        <label>Advertiser name<input name="advertiser" required></label>
+        <label>Verified Meta page ID<input name="page_id" inputmode="numeric" pattern="[0-9]{1,32}" required></label>
         <label class="span-2">Page-ID verification source<input name="page_id_source" type="url" placeholder="https://www.facebook.com/ads/library/…" required></label>
-        <label>Country<input name="country" value="ALL" pattern="ALL|[A-Z]{2}" required></label><label>Collection depth (scrolls)<input name="max_scrolls" type="number" min="1" max="20" value="3" required></label>
+        <label>Country <small>Two letters or ALL</small><input name="country" value="ALL" pattern="ALL|[A-Z]{2}" required></label>
+        <label>Collection depth (scrolls)<input name="max_scrolls" type="number" min="1" max="20" value="3" required></label>
         <label class="span-2">Research goal<textarea name="goal" required placeholder="The audience, offers and creative patterns to investigate"></textarea></label>
-        <div class="span-2 notice">AdRadar uses the granted collection tool. This studio does not install or bypass that connector. Returned start dates and activity are observations—not proof of profitable ads.</div>
-        <div class="span-2 actions"><button class="secondary" type="submit">Save ad plan</button><button id="approve-ad-plan" type="button" class="primary">Approve ad search</button><button id="run-ad-search" type="button" class="primary">Collect Meta ads ↗</button><span id="ad-approval-status"></span></div>
+        <p class="span-2 notice">AdRadar runs through a collection tool granted to the executing agent. This studio never installs or bypasses that connector. Start dates and activity are observations — not spend, delivery or profitability.</p>
+        <div class="span-2 actions form-actions"><button class="btn ghost" type="submit">Save ad plan</button><button id="approve-ad-plan" type="button" class="btn primary">Approve ad search</button><button id="run-ad-search" type="button" class="btn accent">Collect Meta ads</button><span id="ad-approval-status" class="form-status" aria-live="polite"></span></div>
+        <p id="ad-run-hint" class="span-2 hint" hidden></p>
       </form>
     </div>
-    <div id="run-history"></div>
+    <section class="history" aria-labelledby="history-title"><h2 id="history-title" class="panel-title">Run history</h2><div id="run-history"></div></section>
   </section>
-  <section id="production-view" class="view" hidden><div class="eyebrow">04 / FROM REFERENCE TO ORIGINAL</div><h1>Make the idea<br>your own.</h1><p class="lede">Your existing production skills, connected to organic and ad research.<br>Review the output, request a revision, and keep the source files.</p><div id="jobs" class="jobs"></div></section>
-  <footer><span>CONTENT STUDIO</span><span>Research → intent → original work</span><span>POWERED BY YOUR SKILLS</span></footer>
+
+  <section id="production-view" class="view" aria-labelledby="production-title" hidden>
+    <div class="view-head compact">
+      <div class="view-title"><span class="kicker">04 · Production</span><h1 id="production-title">Production queue</h1><p class="sub">Drafts from your installed production skills, plus research and analysis jobs. Nothing publishes from here.</p></div>
+    </div>
+    <div class="shelf" role="tablist" aria-label="Job filter" id="job-filters">
+      <button role="tab" class="selected" aria-selected="true" data-job-filter="all">All <span class="count" id="jobs-all">0</span></button>
+      <button role="tab" aria-selected="false" data-job-filter="active">Active <span class="count" id="jobs-active">0</span></button>
+      <button role="tab" aria-selected="false" data-job-filter="attention">Needs attention <span class="count" id="jobs-attention">0</span></button>
+      <button role="tab" aria-selected="false" data-job-filter="done">Done <span class="count" id="jobs-done">0</span></button>
+    </div>
+    <div id="jobs" class="jobs"></div>
+  </section>
 </main>
-<dialog id="detail-dialog"><button class="close" data-close="detail-dialog" aria-label="Close post detail">×</button><div id="detail-content"></div></dialog>
-<dialog id="adapt-dialog"><button class="close" data-close="adapt-dialog" aria-label="Close adaptation">×</button><div class="eyebrow">A REFERENCE, NOT A REPLICA</div><h2>Make your version.</h2><p id="adapt-context"></p><form id="adapt-form"><label>Production skill<select id="production-route"></select></label><label>Your direction<textarea id="production-instructions" rows="5" required placeholder="The original message, the proof or assets to use, the format, and the next action for your audience…"></textarea></label><p class="small">Creates a local draft using available assets. Paid generation and publishing need separate authorization. Missing footage is reported, never invented.</p><button class="primary" type="submit">Create draft ↗</button></form></dialog>
-<dialog id="analysis-dialog"><button class="close" data-close="analysis-dialog" aria-label="Close content analysis">×</button><div class="eyebrow">READ THE CONTENT. KEEP THE EVIDENCE.</div><h2>Analyze this reference.</h2><form id="analysis-form"><label>Available source material<textarea id="analysis-instructions" rows="4" placeholder="Optional local clip/captions paths, supplied evidence, or specific questions. Social links alone may not provide accessible media."></textarea></label><label>Work in<select id="analysis-runner"><option value="chat">Current Codex chat</option><option value="worker">Local Codex worker</option></select></label><p class="small">Uses available evidence and free local processing. If transcription or vision requires paid calls, the job returns the specific requirement for approval.</p><button class="primary">Start content analysis</button></form><pre id="analysis-handoff" hidden></pre><button id="copy-analysis-handoff" class="quiet" hidden>Copy handoff prompt</button></dialog>
-<dialog id="connections-dialog"><button class="close" data-close="connections-dialog" aria-label="Close connection details">×</button><h2>Your local connections.</h2><div id="connections-content"></div></dialog>
+
+<dialog id="detail-dialog" class="sheet-dialog" aria-label="Reference detail"><button class="close" data-close="detail-dialog" aria-label="Close reference detail">×</button><div id="detail-content"></div></dialog>
+
+<dialog id="adapt-dialog" aria-labelledby="adapt-title"><button class="close" data-close="adapt-dialog" aria-label="Close adaptation">×</button>
+  <span class="kicker">A reference, not a replica</span><h2 id="adapt-title">Adapt for me</h2><p id="adapt-context" class="muted"></p>
+  <p id="adapt-stale" class="notice warn" hidden></p>
+  <form id="adapt-form" class="stack">
+    <label>Production skill<select id="production-route"></select></label>
+    <label>Your original direction<textarea id="production-instructions" rows="7" required placeholder="The original message, the proof or assets to use, the format, and the next action for your audience…"></textarea></label>
+    <label>Work in<select id="adapt-runner"><option value="chat">Current Codex chat (handoff)</option><option value="worker">Local Codex worker</option></select></label>
+    <p class="small muted">Creates a local draft from available assets. Paid generation and publishing need separate authorization. Missing footage is reported, never invented.</p>
+    <div class="actions"><button class="btn primary" type="submit" id="adapt-submit">Create draft</button></div>
+  </form>
+  <div id="adapt-handoff-box" class="handoff" hidden><p class="small">Handoff created. Paste this into the current Codex chat:</p><pre id="adapt-handoff"></pre><button id="copy-adapt-handoff" class="btn ghost small">Copy handoff prompt</button></div>
+</dialog>
+
+<dialog id="analysis-dialog" aria-labelledby="analysis-title"><button class="close" data-close="analysis-dialog" aria-label="Close content analysis">×</button>
+  <span class="kicker">Read the content · keep the evidence</span><h2 id="analysis-title">Analyze content</h2><p id="analysis-context" class="muted"></p>
+  <form id="analysis-form" class="stack">
+    <label>Available source material<textarea id="analysis-instructions" rows="4" placeholder="Optional local clip/caption paths, supplied evidence, or specific questions. Social links alone may not provide accessible media."></textarea></label>
+    <label>Work in<select id="analysis-runner"><option value="chat">Current Codex chat (handoff)</option><option value="worker">Local Codex worker</option></select></label>
+    <p class="small muted">Uses available evidence and free local processing. If transcription or vision needs paid calls, the job returns the exact requirement for your approval.</p>
+    <div class="actions"><button class="btn primary">Start content analysis</button></div>
+  </form>
+  <div class="handoff"><pre id="analysis-handoff" hidden></pre><button id="copy-analysis-handoff" class="btn ghost small" hidden>Copy handoff prompt</button></div>
+</dialog>
+
+<dialog id="connections-dialog" aria-labelledby="connections-title"><button class="close" data-close="connections-dialog" aria-label="Close connection details">×</button><h2 id="connections-title">Local connections</h2><div id="connections-content"></div></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
-</body></html>
+</body>
+</html>
