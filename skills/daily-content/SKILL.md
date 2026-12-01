@@ -1,13 +1,19 @@
 ---
 name: daily-content
-description: Build coordinated daily product content from verified buyer problems, real product evidence, and owned performance, using existing media skills and an available publishing connector. Use for ongoing cross-channel content planning, production, and learning.
+description: Research and create coordinated organic content for companies, products, brands, founders or creators, using a local review studio, existing media skills and owned performance. Use for ongoing cross-channel content planning, production, and learning.
 ---
 
 # Daily content
 
 Create one coherent daily story with channel-native versions and a measurable next action. A viral reference is a creative hypothesis, not proof of product fit or sales. This skill coordinates existing capabilities; it does not supply a scheduler, analytics account, or media-generation service.
 
+## Local research and production studio
+
+For a browser UI with editable identity research, approved organic and Meta ad searches, playable reference cards and production jobs, read [local studio](references/local-studio.md). Launch the bundled server with a project-owned data directory and the updated managed research package. The UI invokes installed production skills; it does not replace them or imply paid generation/publishing permission.
+
 ## Establish durable context
+
+For a creator or personal brand, use audience task, expertise/narrative proof and the stated goal (authority, followers, engagement or leads); do not force a product offer or sales CTA. Infer a sourced brief from website/social pages when useful, preserve user instructions, and obtain approval of the bounded search before collecting trends.
 
 Use [campaign context](references/campaign-context.md) to record the goal and product-specific inputs in the project's own directory. Keep a stable goal/campaign ID through research, production and results. Do not turn a pilot's audience, offers or creative preferences into universal skill defaults.
 

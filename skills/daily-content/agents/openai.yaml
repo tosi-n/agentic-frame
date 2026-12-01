@@ -1,4 +1,4 @@
 interface:
   display_name: "Daily Content"
-  short_description: "Coordinate product content, publishing, and learning"
-  default_prompt: "Use $daily-content to prepare today's coordinated product content from our campaign context, real evidence, and available results."
+  short_description: "Research and create organic brand or creator content"
+  default_prompt: "Use $daily-content to open the local organic studio, research our brand or creator brief, prepare a search for approval, and adapt selected references with existing production skills."
