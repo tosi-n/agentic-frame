@@ -9,7 +9,7 @@ Create one coherent daily story with channel-native versions and a measurable ne
 
 ## Local research and production studio
 
-For a browser UI with editable identity research, approved organic and Meta ad searches, playable reference cards and production jobs, read [local studio](references/local-studio.md). Launch the bundled server with a project-owned data directory and the updated managed research package. The UI invokes installed production skills; it does not replace them or imply paid generation/publishing permission.
+For a browser UI with editable identity research, approved organic and Meta ad searches, playable reference cards, evidence-backed content breakdowns, creator watchlists, format groups and production jobs, read [local studio](references/local-studio.md). Launch the bundled server with a project-owned data directory and the updated managed research package. The UI invokes installed production skills; it does not replace them or imply paid generation/publishing permission.
 
 ## Establish durable context
 
