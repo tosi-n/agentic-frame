@@ -42,10 +42,10 @@
       <div class="head-actions"><button id="analyze" class="btn ghost" title="Classify fit and transferable patterns against the saved brief. Metrics are never changed.">Analyze fit</button><button class="btn primary" data-view="search">Find fresh signals</button></div>
     </div>
 
-    <div class="shelf" role="tablist" aria-label="Library shelves">
-      <button id="all-posts" role="tab" class="selected" aria-selected="true">Organic <span class="count" id="count-organic">0</span></button>
-      <button id="ad-posts" role="tab" aria-selected="false">Meta ads <span class="count" id="count-ads">0</span></button>
-      <button id="saved-posts" role="tab" aria-selected="false">Saved <span class="count" id="count-saved">0</span></button>
+    <div class="shelf" role="group" aria-label="Library shelves">
+      <button id="all-posts" class="selected" aria-pressed="true">Organic <span class="count" id="count-organic">0</span></button>
+      <button id="ad-posts" aria-pressed="false">Meta ads <span class="count" id="count-ads">0</span></button>
+      <button id="saved-posts" aria-pressed="false">Saved <span class="count" id="count-saved">0</span></button>
       <span class="shelf-note" id="shelf-note">Organic and distribution-unverified posts. Paid posts are excluded.</span>
     </div>
 
@@ -125,7 +125,7 @@
     <div class="view-head compact">
       <div class="view-title"><span class="kicker">02 · Search</span><h1 id="search-title">Search plans</h1><p class="sub">Approval covers one exact brief + plan revision and one bounded run. Any edit clears it.</p></div>
     </div>
-    <div class="shelf" role="tablist" aria-label="Search sources"><button id="organic-search-tab" role="tab" class="selected" aria-selected="true">Organic · Treg</button><button id="ad-search-tab" role="tab" aria-selected="false">Meta ads · AdRadar</button></div>
+    <div class="shelf" role="group" aria-label="Search sources"><button id="organic-search-tab" class="selected" aria-pressed="true">Organic · Treg</button><button id="ad-search-tab" aria-pressed="false">Meta ads · AdRadar</button></div>
 
     <div id="organic-search-panel">
       <ol class="stepper" id="organic-steps" aria-label="Organic search progress"></ol>
@@ -171,11 +171,11 @@
     <div class="view-head compact">
       <div class="view-title"><span class="kicker">04 · Production</span><h1 id="production-title">Production queue</h1><p class="sub">Drafts from your installed production skills, plus research and analysis jobs. Nothing publishes from here.</p></div>
     </div>
-    <div class="shelf" role="tablist" aria-label="Job filter" id="job-filters">
-      <button role="tab" class="selected" aria-selected="true" data-job-filter="all">All <span class="count" id="jobs-all">0</span></button>
-      <button role="tab" aria-selected="false" data-job-filter="active">Active <span class="count" id="jobs-active">0</span></button>
-      <button role="tab" aria-selected="false" data-job-filter="attention">Needs attention <span class="count" id="jobs-attention">0</span></button>
-      <button role="tab" aria-selected="false" data-job-filter="done">Done <span class="count" id="jobs-done">0</span></button>
+    <div class="shelf" role="group" aria-label="Job filter" id="job-filters">
+      <button class="selected" aria-pressed="true" data-job-filter="all">All <span class="count" id="jobs-all">0</span></button>
+      <button aria-pressed="false" data-job-filter="active">Active <span class="count" id="jobs-active">0</span></button>
+      <button aria-pressed="false" data-job-filter="attention">Needs attention <span class="count" id="jobs-attention">0</span></button>
+      <button aria-pressed="false" data-job-filter="done">Done <span class="count" id="jobs-done">0</span></button>
     </div>
     <div id="jobs" class="jobs"></div>
   </section>
@@ -207,6 +207,12 @@
   <div class="handoff"><pre id="analysis-handoff" hidden></pre><button id="copy-analysis-handoff" class="btn ghost small" hidden>Copy handoff prompt</button></div>
 </dialog>
 
+<dialog id="handoff-dialog" aria-labelledby="handoff-title"><button class="close" data-close="handoff-dialog" aria-label="Close handoff">×</button>
+  <span class="kicker">Local worker not enabled</span><h2 id="handoff-title">Continue in the current Codex chat</h2>
+  <p class="muted" id="handoff-context"></p>
+  <pre id="handoff-text"></pre>
+  <div class="actions"><button id="copy-handoff" class="btn primary small">Copy handoff prompt</button><button class="btn ghost small" data-close="handoff-dialog" data-view="production">View in Production</button></div>
+</dialog>
 <dialog id="connections-dialog" aria-labelledby="connections-title"><button class="close" data-close="connections-dialog" aria-label="Close connection details">×</button><h2 id="connections-title">Local connections</h2><div id="connections-content"></div></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 </body>

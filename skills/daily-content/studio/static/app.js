@@ -167,7 +167,7 @@ function renderCards() {
   $('#saved-count').textContent = all.filter(p => p.saved).length;
   $('#watch-count').textContent = (state.watchlist || []).length;
   $('#count-organic').textContent = organic.length; $('#count-ads').textContent = state.ads.length; $('#count-saved').textContent = all.filter(p => p.saved).length;
-  [['#all-posts', !shortlist && shelf === 'organic'], ['#ad-posts', adsView], ['#saved-posts', shortlist]].forEach(([q, on]) => {$(q).classList.toggle('selected', on); $(q).setAttribute('aria-selected', on);});
+  [['#all-posts', !shortlist && shelf === 'organic'], ['#ad-posts', adsView], ['#saved-posts', shortlist]].forEach(([q, on]) => {$(q).classList.toggle('selected', on); $(q).setAttribute('aria-pressed', on);});
   $('#shelf-note').textContent = shortlist ? 'Saved organic posts and ads. Their measures stay separate.' : adsView ? 'AdRadar records. Activity and start dates are observations, not spend or performance.' : 'Organic and distribution-unverified posts. Paid posts are excluded.';
   const scope = shortlist ? 'saved' : adsView ? 'Meta ads' : 'organic';
   const shelfTotal = shortlist ? all.filter(p => p.saved).length : adsView ? state.ads.length : organic.length;
@@ -376,6 +376,18 @@ function openAdapt(ids, instructions = '') {
   $('#production-instructions').value = instructions; $('#adapt-dialog').showModal();
 }
 
+const JOB_LABEL = {research:'identity research', prepare:'organic search planning', prepare_ads:'advertiser scope research', analyze:'fit analysis'};
+async function startJob(kind, message) {
+  if (activeJob()) {toast('Another job is active. Wait for it to finish before starting another.', 'error'); return false;}
+  if (state.connections.agent) {if (await action(kind, {}, message)) {switchView('production'); return true;} return false;}
+  const job = await action('handoff', {kind}, `Handoff created for ${JOB_LABEL[kind]}`);
+  if (!job) return false;
+  $('#handoff-context').textContent = `The local Codex worker is not enabled, so this ${JOB_LABEL[kind]} job was assigned to the current Codex chat. Paste the prompt there; the studio shows the result when the chat completes it.`;
+  $('#handoff-text').textContent = `$daily-content\nComplete the Content Studio ${kind} handoff ${job.id}. Read ${job.directory}/input.json and prompt.txt and follow the job contract. Complete it through the running studio bridge at ${state.workspace}/.runtime.json (bridge.py send complete). Missing access is blocked or needs_input with exact requirements; do not leave the job running. No paid calls, publishing or account changes are approved by this handoff.`;
+  $('#handoff-dialog').showModal(); return true;
+}
+$('#copy-handoff').onclick = async () => {try {await navigator.clipboard.writeText($('#handoff-text').textContent); toast('Handoff prompt copied');} catch {toast('Select and copy the visible prompt', 'error');}};
+
 // ── Brief ────────────────────────────────────────────────────────────────────
 function renderBrief() {
   const form = $('#brief-form');
@@ -442,7 +454,7 @@ function renderRunHistory() {
 function renderSearch() {if (!planDirty) renderPlanFields(); renderPlanStatus(); if (!adPlanDirty) renderAdPlanFields(); renderAdPlanStatus(); renderRunHistory();}
 function searchPanel(ads) {
   $('#organic-search-panel').hidden = ads; $('#ad-search-panel').hidden = !ads;
-  [['#organic-search-tab', !ads], ['#ad-search-tab', ads]].forEach(([q, on]) => {$(q).classList.toggle('selected', on); $(q).setAttribute('aria-selected', on);});
+  [['#organic-search-tab', !ads], ['#ad-search-tab', ads]].forEach(([q, on]) => {$(q).classList.toggle('selected', on); $(q).setAttribute('aria-pressed', on);});
   renderSearch();
 }
 
@@ -461,7 +473,7 @@ function renderJobs() {
   $('#job-count').textContent = active; $('#job-count').classList.toggle('is-zero', !active);
   $('#jobs-all').textContent = jobs.length; $('#jobs-active').textContent = active;
   $('#jobs-attention').textContent = jobs.filter(j => ATTENTION.includes(j.status)).length; $('#jobs-done').textContent = jobs.filter(j => DONE.includes(j.status)).length;
-  $$('[data-job-filter]').forEach(b => {const on = b.dataset.jobFilter === jobFilter; b.classList.toggle('selected', on); b.setAttribute('aria-selected', on);});
+  $$('[data-job-filter]').forEach(b => {const on = b.dataset.jobFilter === jobFilter; b.classList.toggle('selected', on); b.setAttribute('aria-pressed', on);});
   if (view !== 'production') return;
   // Re-render only when jobs change, and never under a playing draft: a poll must not reset playback.
   const key = JSON.stringify([jobFilter, state.jobs, allReferences().map(p => [p.id, p.creator, p.title])]);
@@ -496,6 +508,8 @@ async function refresh() {
   const c = state.connections;
   [['treg', c.treg, c.treg ? 'Treg token configured' : 'Treg not configured'], ['agent', c.agent, c.agent ? 'Codex worker enabled' : 'Codex worker off · chat handoff'], ['ads', c.ads_package, c.ads_package ? 'Ads package ready' : 'Ads package missing']]
     .forEach(([k, ok, text]) => {$(`#${k}-status`).textContent = text; $(`#${k}-dot`).classList.toggle('connected', !!ok);});
+  const via = c.agent ? 'Starts one bounded local Codex worker job' : 'Local worker off: creates a handoff for the current Codex chat';
+  ['#research-identity', '#prepare-plan', '#prepare-ad-plan', '#analyze'].forEach(q => $(q).title = via);
   syncFilters(); renderCards(); renderJobs();
   if (view === 'search') renderSearch();
   if (view === 'brief' && !briefDirty) renderBrief();
@@ -537,14 +551,14 @@ $('#brief-form').addEventListener('input', () => {briefDirty = true; renderDirty
 $('#plan-form').addEventListener('input', () => {planDirty = true; renderDirty(); renderPlanStatus();});
 $('#ad-plan-form').addEventListener('input', () => {adPlanDirty = true; renderDirty(); renderAdPlanStatus();});
 $('#brief-form').onsubmit = async e => {e.preventDefault(); try {if (await action('brief', {brief:readBrief()}, 'Brief saved. Search approvals cleared.')) {briefDirty = false; renderBrief();}} catch (err) {toast(err.message, 'error');}};
-$('#research-identity').onclick = async () => {try {const brief = readBrief(); if (!brief.sources.length) throw new Error('Add a website or social profile first'); if (await action('brief', {brief}, '')) {briefDirty = false; renderDirty(); if (await action('research', {}, 'Identity research started')) switchView('production');}} catch (err) {toast(err.message, 'error');}};
-$('#prepare-plan').onclick = async () => {if (!briefValue('name') && !state.brief.sources?.length) {toast('Add your identity and links first', 'error'); switchView('brief'); return;} if (await action('prepare', {}, 'Search planning started')) switchView('production');};
+$('#research-identity').onclick = async () => {try {const brief = readBrief(); if (!brief.sources.length) throw new Error('Add a website or social profile first'); if (activeJob()) throw new Error('Another job is active. Wait for it to finish before starting research.'); if (await action('brief', {brief}, '')) {briefDirty = false; renderDirty(); await startJob('research', 'Identity research started');}} catch (err) {toast(err.message, 'error');}};
+$('#prepare-plan').onclick = async () => {if (!briefValue('name') && !state.brief.sources?.length) {toast('Add your identity and links first', 'error'); switchView('brief'); return;} await startJob('prepare', 'Search planning started');};
 $('#plan-form').onsubmit = async e => {e.preventDefault(); if (await action('plan', {plan:readPlan()}, 'Plan saved. Review and approve this revision.')) {planDirty = false; renderDirty(); renderPlan();}};
 $('#approve-plan').onclick = async () => {const current = readPlan(); if (JSON.stringify(current) !== JSON.stringify(state.plan)) {if (!await action('plan', {plan:current}, 'Plan saved')) return;} planDirty = false; renderDirty(); await action('approve', {}, 'Search approved for one run'); renderPlan();};
 $('#run-search').onclick = async () => {if (JSON.stringify(readPlan()) !== JSON.stringify(state.plan)) {toast('Unsaved plan changes. Save and approve them before running.', 'error'); return;} if (await action('search', {}, 'Approved collection started')) switchView('production');};
 $('#import-plan').onclick = async () => {try {if (await action('plan', {plan:JSON.parse($('#plan-json').value)}, 'Plan loaded for review')) {planDirty = false; renderDirty(); renderPlan();}} catch (err) {toast(err.message, 'error');}};
 $('#import-file').onchange = async e => {try {const file = e.target.files[0]; if (!file) return; if (file.size > 5e6) throw new Error('Import must be under 5 MB'); const data = JSON.parse(await file.text()); await action('import', Array.isArray(data) ? {posts:data} : data.provenance?.provider === 'adradar' ? {adradar:data} : {posts:data.posts || [], ads:data.ads || [], analyses:data.analyses || {}}, 'Research imported. Approvals are never imported.');} catch (err) {toast(err.message, 'error');} finally {e.target.value = '';}};
-$('#analyze').onclick = async () => {if (!allReferences().length) return toast('Collect or import references first', 'error'); if (await action('analyze', {}, 'Fit analysis started')) switchView('production');};
+$('#analyze').onclick = async () => {if (!allReferences().length) return toast('Collect or import references first', 'error'); await startJob('analyze', 'Fit analysis started');};
 $('#all-posts').onclick = () => setShelf('organic'); $('#ad-posts').onclick = () => setShelf('ads'); $('#saved-posts').onclick = () => setShelf('saved');
 function setShelf(value) {shortlist = value === 'saved'; shelf = value === 'saved' ? shelf : value; resetFilters(); renderCards();}
 filterControls().forEach(el => el.addEventListener('input', renderCards));
@@ -576,7 +590,7 @@ $('#organic-search-tab').onclick = () => searchPanel(false); $('#ad-search-tab')
 $('#ad-plan-form').onsubmit = async e => {e.preventDefault(); if (await action('ad_plan', {plan:readAdPlan()}, 'Ad scope saved; approval cleared')) {adPlanDirty = false; renderDirty(); renderSearch();}};
 $('#approve-ad-plan').onclick = async () => {if (canonical(readAdPlan()) !== canonical(state.ad_plan)) {toast('Save ad plan changes before approval', 'error'); return;} adPlanDirty = false; renderDirty(); await action('approve_ads', {}, 'Ad search approved for one collection');};
 $('#run-ad-search').onclick = async () => {if (canonical(readAdPlan()) !== canonical(state.ad_plan)) {toast('Save and approve changes before collection', 'error'); return;} if (await action('collect_ads', {}, 'AdRadar collection job started')) switchView('production');};
-$('#prepare-ad-plan').onclick = async () => {if (await action('prepare_ads', {}, 'Advertiser scope research started')) switchView('production');};
+$('#prepare-ad-plan').onclick = async () => {await startJob('prepare_ads', 'Advertiser scope research started');};
 document.addEventListener('keydown', e => {if (e.key === '/' && view === 'library' && !e.target.closest('input,textarea,select') && !$('dialog[open]')) {e.preventDefault(); $('#query').focus();}});
 
 // ── Boot ─────────────────────────────────────────────────────────────────────
