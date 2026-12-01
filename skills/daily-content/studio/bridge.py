@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Same-workspace bridge for Codex and Content Studio. No token values in output."""
+import argparse
+import json
+from pathlib import Path
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, urlopen
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--runtime', required=True)
+parser.add_argument('action', choices=['catalog', 'state', 'send'])
+parser.add_argument('target', nargs='?')
+parser.add_argument('--file', help='JSON action payload; omit for an empty object')
+args = parser.parse_args()
+runtime = json.loads(Path(args.runtime).read_text())
+url = runtime['url']
+if urlsplit(url).hostname != '127.0.0.1' or urlsplit(url).scheme != 'http':
+    raise SystemExit('Local runtime required')
+headers = {'X-Studio-Token': runtime['token']}
+data = None
+if args.action == 'catalog':
+    if not args.target:
+        parser.error('catalog needs an endpoint ID')
+    path = '/api/catalog?' + urlencode({'endpoint': args.target})
+elif args.action == 'state':
+    path = '/api/state'
+else:
+    if args.target not in ('brief', 'plan', 'approve', 'search', 'import', 'save', 'research', 'prepare', 'analyze', 'produce', 'handoff', 'complete', 'ad_plan', 'approve_ads', 'collect_ads', 'prepare_ads'):
+        parser.error('Unsupported action')
+    payload = json.loads(Path(args.file).read_text()) if args.file else {}
+    data = json.dumps(payload, allow_nan=False).encode()
+    headers['Content-Type'] = 'application/json'
+    path = '/api/' + args.target
+req = Request(url + path, headers=headers, data=data)
+with urlopen(req, timeout=45) as response:
+    print(response.read().decode())

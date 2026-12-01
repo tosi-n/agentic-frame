@@ -1,0 +1,70 @@
+# Local Content Studio
+
+Use the bundled `studio/server.py` when the user wants a HyperFrames-like local UI for research, reference review and production. It serves the same workspace in Chrome or Codex's browser. The UI supports companies, products, brands, creators, founders and entrepreneurs. Context belongs in `--data`, never in either skill source.
+
+## Install the matching skill versions
+
+This feature spans three packages from two repositories: Agentic Frame `daily-content`, and managed `content-trend-research` plus `competitor-ad-research`. Update them together; old managed packages lack the runtime helper. Keep campaign data outside the installed skill directories. Production engines remain separate installed skills.
+
+For a release-candidate bundle, extract it and run directly with explicit paths before replacing installed skills. Copy each package directory into the Codex skill location you use (`~/.agents/skills` or `~/.codex/skills`), preserving a backup of any existing package first. Start a fresh Codex chat after installation so new skill instructions load. Never copy workspace data, credentials, approvals or job artifacts into a skill package.
+
+For Stimulir deployment, import both managed packages at the reviewed Git commit and republish the selected agent version. Git merge alone does not update pinned deployed skill versions or grant AdRadar/Treg access. The localhost UI runs on the laptop; it is not a deployed Compute HTTP service.
+
+## Start
+
+Requires Python 3.11+, the updated managed `content-trend-research` package, the updated `competitor-ad-research` package for the Meta ads shelf, and optionally an authenticated Codex CLI. No frontend build step or pip dependencies. Use a task-specific directory in the user's marketing workspace. Reuse an existing running instance/data directory instead of creating disconnected campaigns.
+
+```bash
+python3 <daily-content>/studio/server.py \
+  --data <project>/marketing/organic-studio \
+  --research-skill <managed-skills>/skills/content-trend-research \
+  --enable-agent
+```
+
+Open `http://127.0.0.1:4318` in the requested browser. `--port` changes the port. `--codex` selects the installed executable. The server binds only loopback and permits one writer per data directory. Stop with Ctrl-C. It persists `studio.json`, approvals, runs and job artifacts in the project directory. Exclude these project files from public Git unless explicitly reviewed for publishing.
+
+The research package is a real runtime dependency, not copied code: pass its path explicitly or install its updated version at `~/.agents/skills/content-trend-research`. Missing package fails clearly. Do not silently use an older workflow-only package without `helpers/library.py`.
+
+Treg credentials are supplied only through the server's `TREG_TOKEN` environment (team-scoped token). The browser never receives them, and worker subprocesses have that variable removed. Do not read unrelated credential files. The server's catalog-only bridge lets planning agents inspect schemas/prices without obtaining the token. If this host has only a Treg MCP grant, collect in that authorized host and import the normalized library instead; MCP access is not an implicit server token. No automatic installation or OAuth flow occurs.
+
+## Working flow
+
+1. Enter name/site/social URLs and any known goals or constraints. **Research from my links** invokes a local Codex job to propose a sourced brief. Observed/inferred/unknown/user evidence appears below the editable brief.
+2. **Prepare a search plan** invokes the agent to inspect actual Treg capabilities and propose exact queries, limits, price ceilings and response mappings. Review/edit the brief and plan. Edits invalidate prior approval.
+3. **Approve this search**, then **Run approved search**. Approval covers one exact revision and one bounded run. The server, not the agent, executes those Treg GET requests, saves receipts and imports normalized observations. Missing connection, unsupported methods, uncertain charges and provider errors remain visible.
+4. Filter organic/unknown-distribution posts by category, industry, brand segment, platform, publisher and format; search hooks/accounts; sort by views, creator multiple or measured growth. The Organic shelf excludes paid posts. The Meta ads shelf displays AdRadar records with advertiser/country/activity filters and days-since-start sorting. Saved combines both types without mixing their metrics. Provider search results are not exhaustive. First snapshots often have no proven momentum.
+5. **Analyze fit** adds brief-specific classification and adaptation reasoning without changing observed metrics. Select/save references. Click **Adapt for me**, choose an installed production skill and give original direction. Local Codex executes that skill and returns checked artifacts, or names missing capture/generation dependencies. This uses normal workspace-write sandboxing, never an approval bypass flag.
+6. Review playable artifacts in Production, download the draft/source bundle, or request a revision. Publishing is outside this studio. Existing `daily-content` distribution rules still apply.
+
+This is a local single-user studio, not a hosted multi-tenant service. It does not start recurring searches. Refreshes require a fresh reviewed plan/run, and recurring execution requires separately authorized scheduler integration. The agent runtime may use model credits; availability/authentication is checked on actual job execution. No LLM provider is bundled.
+
+## Operate from the current Codex chat
+
+The UI and Codex share the server's state. Use `studio/bridge.py` rather than editing `studio.json` behind the running server. The bridge reads the local session credential from `.runtime.json` but never prints it. Read state, explain findings in the chat, then make the authorized change through the bridge:
+
+```bash
+python3 <daily-content>/studio/bridge.py --runtime <data>/.runtime.json state
+python3 <daily-content>/studio/bridge.py --runtime <data>/.runtime.json send plan --file plan-payload.json
+python3 <daily-content>/studio/bridge.py --runtime <data>/.runtime.json send approve
+python3 <daily-content>/studio/bridge.py --runtime <data>/.runtime.json send search
+```
+
+`send approve` is permitted only after the user approves the exact current search in the UI or chat. Show its scope and price ceiling first; do not treat a request to explain findings as approval. `send` supports `brief`, `plan`, `import`, `save`, `research`, `prepare`, `analyze`, `produce` using the same JSON payloads and checks as the UI. `brief` expects `{brief: ...}`, `plan` expects `{plan: ...}`, `import` expects `{posts: [...]}`, `save` expects `{id, saved}`. No command accepts shell code or publishes content.
+
+To do the work in the current Codex chat instead of spawning a separate CLI worker, send `handoff` with `{kind: "research|prepare|prepare_ads|collect_ads|analyze|produce", ...}`. For production include `ids` (source post IDs), installed `route`, and original `instructions`. The server returns a job ID/directory, writes `input.json` and `prompt.txt`, and the UI shows that Codex is working. Read those files and execute the appropriate existing skills here. Then send `complete` with `{id, result}` using `studio/agent-contract.md`. Result files must exist inside that job's directory. The server validates results and displays artifacts. Missing dependencies can be completed as `needs_input`/`blocked` with a precise summary; don't leave an abandoned job running.
+
+This chat-driven handoff works even without `--enable-agent`; that flag is required only for UI buttons that start a separate Codex CLI job. Both paths use the same brief, approvals, research, source IDs and production queue. Chat explanations remain in the chat; durable findings belong in the result/brief so the UI can show them.
+
+Organic discovery uses Treg. Meta ad research uses the managed `competitor-ad-research` package and its granted `adradar_collect` tool. In Search plan → Meta ads, research or enter a verified advertiser/page ID, country, collection depth and goal; save and approve it before collection. The corresponding bridge actions are `ad_plan` (`{plan: ...}`), `approve_ads`, `collect_ads` and `prepare_ads`. A chat `handoff` with `kind: collect_ads` consumes the same exact approval and returns the approved scope; `complete` accepts the actual connector result as `result.adradar_result`. The local worker reports missing grants instead of installing a scraper or pretending to be connected. `--ads-skill` selects the package location; default is the sibling of the research package. Installing skills alone does not grant the connector.
+
+## Import / export
+
+Import accepts an actual `adradar_collect` result directly (`{adradar: result}` via the bridge), or a unified `{posts: [...], ads: [...]}` export. It also accepts `{ "posts": [...] }` using the normalized card contract in the managed skill's `references/organic-studio.md`; it also accepts a top-level posts array. Export preserves brief, plan, cards, snapshots and run summaries. Import never restores approval. A `trend-report.json` is not silently treated as a gallery manifest: project its sources/opportunities/snapshots into the explicit card contract first, preserving IDs/provenance. The local agent contract at `studio/agent-contract.md` defines research/plan/analyze/produce results.
+
+## Verification
+
+```bash
+python3 -m unittest discover -s <daily-content>/studio/tests -v
+```
+
+Set `CONTENT_TREND_SKILL` to a different research package checkout for the tests. Tests use synthetic fixtures and mocked transports/processes, never paid calls. Browser-check the empty state and a separate test workspace with imported fixture cards, filters, playback fallback, approval invalidation and preview/download. Live Treg and production jobs must be reported separately from mocked integration tests.
