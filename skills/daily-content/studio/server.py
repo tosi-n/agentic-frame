@@ -2,6 +2,7 @@
 """Local organic and Meta ads content studio. Python 3.11+, no third-party dependencies."""
 from __future__ import annotations
 
+import content_analysis
 import argparse
 import copy
 import importlib.util
@@ -50,6 +51,9 @@ class Studio:
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {
             'version': 1, 'brief': {}, 'plan': None, 'approval': None, 'posts': [], 'jobs': [], 'runs': [],
         }
+        self.state.setdefault('analyses', {})
+        self.state.setdefault('watchlist', [])
+        self.state.setdefault('library_meta', {})
         self.state.setdefault('ads', [])
         self.state.setdefault('ad_plan', None)
         self.state.setdefault('ad_approval', None)
@@ -59,6 +63,8 @@ class Studio:
         self.save()
 
     def save(self):
+        for p in self.state['posts'] + self.state['ads']:
+            self.state['library_meta'].setdefault(p['id'], {'added_at':self.lib.now(), 'seen_at':None})
         self.lib.atomic(self.state_path, self.state)
 
     def public(self):
@@ -69,7 +75,12 @@ class Studio:
             p['performance'] = self.lib.performance(p)
         for ad in data['ads']:
             ad['performance'] = self.ads_lib.metrics(ad) if self.ads_lib else {}
+        data['brief_hash'] = self.lib.digest(data['brief'])
+        data['cohort_rankings'] = content_analysis.cohort_rankings(data['posts'])
+        data['format_groups'] = content_analysis.groups(data['posts'] + data['ads'], data['analyses'])
         data['connections'] = {
+            'analysis_skill': bool(self.skill_path('video-audio-analysis')),
+            'stimulir_cli': bool(shutil.which('stimulir')),
             'adradar': 'granted-tool-required',
             'ads_package': bool(self.ads_lib),
             'treg': bool(os.environ.get('TREG_TOKEN', '').strip()),
@@ -100,7 +111,7 @@ class Studio:
             external = action == 'handoff'
             if external:
                 action = data.get('kind')
-                if action not in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads'):
+                if action not in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content'):
                     raise ValueError('Unsupported external job kind')
             if action == 'brief':
                 if not isinstance(data.get('brief'), dict):
@@ -144,6 +155,7 @@ class Studio:
                 rows = data.get('posts', [])
                 if not isinstance(rows, list) or len(rows) > 500:
                     raise ValueError('Import requires at most 500 normalized posts')
+                import_run = None
                 merged = self.lib.merge_posts(self.state['posts'], rows)
                 ads = self.state['ads']
                 if 'adradar' in data or data.get('ads'):
@@ -154,21 +166,45 @@ class Studio:
                         result = self.ads_lib.normalize_result(raw, str(ref))
                         ads = self.ads_lib.merge(ads, result['ads'])
                         self.lib.atomic(ref,raw)
-                        self.state['runs'].append({'id':self.lib.digest(raw),'kind':'ads','status':result['status'],'ads':[a['id'] for a in result['ads']],'counts':result['counts'],'gaps':result['gaps'],'at':raw.get('retrieved_at')})
+                        import_run = {'id':self.lib.digest(raw),'kind':'ads','status':result['status'],'ads':[a['id'] for a in result['ads']],'counts':result['counts'],'gaps':result['gaps'],'at':raw.get('retrieved_at')}
                     else:
                         if not isinstance(data['ads'],list) or len(data['ads'])>500: raise ValueError('At most 500 ads per import')
                         ads = self.ads_lib.merge(ads,data['ads'])
+                imported_analyses = {}
+                if 'analyses' in data:
+                    if not isinstance(data['analyses'],dict): raise ValueError('Analyses must be keyed by reference ID')
+                    known = {p['id'] for p in merged + ads}
+                    for pid, value in data['analyses'].items():
+                        if pid not in known: raise ValueError('Unknown analysis reference')
+                        imported_analyses[pid] = content_analysis.validate(value)
                 self.state['posts'] = merged
                 self.state['ads'] = ads
+                self.state['analyses'].update(imported_analyses)
+                if import_run: self.state['runs'].append(import_run)
+            elif action in ('seen','watch'):
+                post = next((p for p in self.state['posts'] + self.state['ads'] if p['id'] == data.get('id')), None)
+                if post is None: raise ValueError('Reference not found')
+                if action == 'seen':
+                    self.state['library_meta'][post['id']]['seen_at'] = self.lib.now()
+                else:
+                    if not post.get('creator'): raise ValueError('Creator identity unknown')
+                    item = {'platform':post['platform'],'creator':post['creator']}
+                    self.state['watchlist'] = [w for w in self.state['watchlist'] if w != item]
+                    if data.get('watching'): self.state['watchlist'].append(item)
             elif action == 'save':
                 post = next((p for p in self.state['posts'] + self.state['ads'] if p['id'] == data.get('id')), None)
                 if post is None:
                     raise ValueError('Post not found')
                 post['saved'] = bool(data.get('saved'))
-            elif action in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads'):
+            elif action in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content'):
                 if not external and (not self.agent or not self.codex):
                     raise ValueError('Agent runner unavailable. Start with --enable-agent and a working Codex CLI.')
-                if action == 'collect_ads':
+                if action == 'analyze_content':
+                    selected = [p for p in self.state['posts'] + self.state['ads'] if p['id'] in data.get('ids', [])]
+                    if not 1 <= len(selected) <= 10: raise ValueError('Select 1–10 references for content analysis')
+                    payload = {'brief':self.state['brief'], 'posts':selected, 'instructions':str(data.get('instructions',''))[:10000],
+                               'budget_usd':0, 'existing_analyses':{p['id']:self.state['analyses'].get(p['id']) for p in selected}}
+                elif action == 'collect_ads':
                     if not self.ads_lib: raise ValueError('Updated competitor-ad-research package required')
                     plan = self.ads_lib.validate_plan(self.state['ad_plan'])
                     approval = self.state['ad_approval'] or {}
@@ -185,10 +221,12 @@ class Studio:
                     if not data.get('instructions', '').strip():
                         raise ValueError('Describe the original content to create')
                     payload = {'brief': self.state['brief'], 'posts': selected, 'route': route,
-                               'instructions': data['instructions'], 'budget_usd': 0}
+                               'instructions': data['instructions'], 'budget_usd': 0,
+                               'analyses':{p['id']:self.state['analyses'].get(p['id']) for p in selected}}
                 else:
                     payload = {'brief': self.state['brief'], 'plan': self.state['plan'],
                                'posts': self.state['posts'] + self.state['ads'] if action == 'analyze' else [],
+                               'watchlist':self.state['watchlist'],
                                'instructions': data.get('instructions', '')}
                 job = self.new_job(action, payload)
                 if action == 'collect_ads':
@@ -242,6 +280,8 @@ Input JSON: {folder / 'input.json'}
 Read-only research skill: {self.research}/SKILL.md
 Ad research skill: {self.ads_skill}/SKILL.md
 Daily content skill: {HERE.parent / 'SKILL.md'}
+Video analysis skill: {self.skill_path('video-audio-analysis') or 'not installed'}
+Local media preparation helper: {HERE / 'prepare_media.py'}
 Selected production skill: {self.skill_path(job['payload'].get('route', '')) or 'none'}
 Catalog-only bridge: python3 {HERE / 'bridge.py'} --runtime {self.root / '.runtime.json'} catalog ENDPOINT_ID
 Write deliverables only inside {folder}. Return ONLY a JSON object with status, summary and the fields
@@ -294,7 +334,7 @@ Search collection is executed separately by the server only after the human appr
         with self.lock:
             if result.get('status') not in ('complete', 'partial', 'blocked', 'needs_input', 'no_data'):
                 raise ValueError('Agent returned an invalid status')
-            if job['kind'] in ('research', 'prepare', 'prepare_ads', 'analyze') and 'brief' in job['payload']:
+            if job['kind'] in ('research', 'prepare', 'prepare_ads', 'analyze', 'analyze_content') and 'brief' in job['payload']:
                 if self.lib.digest(job['payload']['brief']) != self.lib.digest(self.state['brief']):
                     raise ValueError('Brief changed during this job. Result saved locally; review it before applying a new run.')
             # Validate the entire result before committing any part of it.
@@ -311,6 +351,17 @@ Search collection is executed separately by the server only after the human appr
                 Path(a['path']).suffix.lower() in ('.mp4', '.webm', '.png', '.jpg', '.jpeg', '.webp', '.mp3', '.wav') for a in artifacts
             ):
                 raise ValueError('Production cannot be complete without a rendered media artifact; use partial or needs_input for preparation.')
+            analyses = {}
+            if result.get('analyses') is not None:
+                if job['kind'] != 'analyze_content' or not isinstance(result['analyses'],dict): raise ValueError('Unexpected content analysis')
+                selected = {p['id'] for p in job['payload']['posts']}
+                for post_id, value in result['analyses'].items():
+                    if post_id not in selected: raise ValueError('Analysis references an unselected post')
+                    analyses[post_id] = dict(content_analysis.validate(value), analyzed_at=self.lib.now(), job_id=job['id'], brief_hash=self.lib.digest(job['payload']['brief']))
+                if result['status']=='complete' and (set(analyses)!=selected or any(a['status']!='complete' for a in analyses.values())):
+                    raise ValueError('Complete job requires complete analysis for every selected post')
+            elif job['kind']=='analyze_content' and result['status']=='complete':
+                raise ValueError('Content analysis cannot complete without a breakdown')
             ad_result = None
             if result.get('adradar_result') is not None:
                 if job['kind'] != 'collect_ads' or not self.ads_lib: raise ValueError('Unexpected AdRadar result')
@@ -354,6 +405,7 @@ Search collection is executed separately by the server only after the human appr
                 self.state['ads'] = self.ads_lib.merge(self.state['ads'],ad_result['ads'])
                 self.lib.atomic(folder/'adradar-result.json',result['adradar_result'])
                 self.state['runs'].append({'id':job['id'],'kind':'ads','status':ad_result['status'],'ads':[a['id'] for a in ad_result['ads']], 'counts':ad_result['counts'],'gaps':ad_result['gaps'],'at':result['adradar_result'].get('retrieved_at')})
+            self.state['analyses'].update(analyses)
             self.update_job(job, status=result['status'], summary=str(result.get('summary', '')), artifacts=artifacts)
 
 
