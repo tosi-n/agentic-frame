@@ -60,6 +60,29 @@ class AnalysisTests(unittest.TestCase):
             with patch.object(restored,'skill_path',return_value='/fixture/SKILL.md'):
                 produce=restored.dispatch('handoff',{'kind':'produce','ids':[pid],'route':'hyperframes','instructions':'Original draft'})
             self.assertEqual(produce['payload']['analyses'][pid]['pattern_key'],'Result first')
+    def test_external_sources_reach_breakdown_and_adapt_with_provenance(self):
+        rows=[post(url='https://x.com/person/status/123',snapshots=[]),
+              post(url='https://www.linkedin.com/feed/update/urn:li:activity:123/',snapshots=[]),
+              post(url='https://youtu.be/M7lc1UVf-VE',snapshots=[]),
+              post(url='https://github.com/example/project/blob/main/code.swift#L2',snapshots=[]),
+              post(url='https://example.com/doc',source_kind='web',snapshots=[]),
+              post(url='https://stream.mux.com/example.m3u8',source_kind='media',snapshots=[],media=[{'type':'hls','url':'https://stream.mux.com/example.m3u8','checked_at':'2026-12-03T12:00:00Z','evidence':['fixture:source']}])]
+        with tempfile.TemporaryDirectory() as tmp:
+            app=Studio(tmp,RESEARCH);app.dispatch('import',{'posts':rows})
+            ids=[p['id'] for p in app.state['posts']]
+            job=app.dispatch('handoff',{'kind':'analyze_content','ids':ids})
+            self.assertEqual(len(job['payload']['posts']),6)
+            self.assertEqual(job['payload']['posts'][-1]['media'][0]['type'],'hls')
+            partial={'status':'needs_input','evidence':[{'id':'s','kind':'source','source':'fixture:source','text':'Reference exists; media not inspected'}], 'gaps':['No accessible transcript or verified timed media'], 'beats':[], 'transcript':[]}
+            app.dispatch('complete',{'id':job['id'],'result':{'status':'needs_input','summary':'Supply accessible media','analyses':{pid:partial for pid in ids}}})
+            restored=Studio(tmp,RESEARCH)
+            self.assertEqual(set(restored.state['analyses']),set(ids))
+            with patch.object(restored,'skill_path',return_value='/fixture/SKILL.md'):
+                draft=restored.dispatch('handoff',{'kind':'produce','ids':ids,'route':'hyperframes','instructions':'Original adaptation only'})
+            self.assertEqual(len(draft['payload']['posts']),6)
+            self.assertEqual(draft['payload']['analyses'][ids[3]]['gaps'],partial['gaps'])
+            self.assertTrue(draft['payload']['posts'][3]['original_url'].endswith('#L2'))
+
     def test_invalid_import_does_not_apply_reference_or_breakdown(self):
         with tempfile.TemporaryDirectory() as tmp:
             app=Studio(tmp,RESEARCH)

@@ -90,3 +90,14 @@ Use the star on a card or the Save control in its detail view to choose one or m
 Lists persist in the workspace and travel in research exports as `saved_lists` objects with `id`, `name` and `reference_ids`. Import merges memberships for matching IDs/names and rejects conflicting names or unknown references; it never imports approvals. Re-collecting a reference preserves its memberships.
 
 From Codex, `bridge.py send saved_list` accepts `{operation:"create",name:"Product demos"}`, `{operation:"rename",id:"...",name:"..."}` or `{operation:"delete",id:"..."}`. Read state for list IDs. `send save` accepts `{id:"reference-id",saved:true,list_ids:["list-id"]}` to replace memberships. Omit `list_ids` to retain existing memberships; `saved:false` always clears memberships. List changes do not authorize searches, generation or publishing.
+
+
+## Multi-source Discovery (0.4.0)
+
+Use matching daily-content and content-trend-research 0.4.0 runtimes. Discovery now includes X, LinkedIn, YouTube, GitHub, explicit web references, and direct video/HLS alongside Instagram/TikTok and Meta ads. Import through the same bridge `import` action; read the managed package's extended source contract for exact schema. All references support saved lists, selection, Analyze content and Adapt. Both worker and current-chat handoffs retain full provenance, media checks, gaps and any existing breakdown.
+
+GitHub/code and web records are evidence sources, not social videos. Timed beats, spoken openings and visual claims require actual media/transcript/frame evidence; source implementation or a manifest check is insufficient. Report partial analysis/needs_input with exact missing access or clip requirements. Do not assume historical implementation is the current production experience. Missing timestamps/metrics are unknown. Source-only pattern groups stay distinct from organic/post groups.
+
+The UI keeps original source links visible. Instagram/TikTok retain native embeds; YouTube uses the official iframe player after a click. X/LinkedIn/web/code use an explicit no-inline-player fallback unless evidenced media was supplied. Direct images/MP4/WebM use native browser media; HLS is attempted only if the browser reports native support. Missing/unsupported/expired media shows a precise fallback without generating transcripts. Playback verification is evidence attached to a check, not a guarantee that a remote asset still works. No server URL fetch/proxy, generic iframe embedding or automatic media download occurs.
+
+Player references: https://developers.google.com/youtube/player_parameters and https://developer.mozilla.org/en-US/docs/Web/API/HTMLMediaElement/canPlayType .
