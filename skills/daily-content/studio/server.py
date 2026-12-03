@@ -485,7 +485,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
-        self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' https://www.instagram.com; style-src 'self'; img-src 'self' https: data:; media-src 'self' https:; frame-src https://www.tiktok.com https://www.instagram.com; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+        self.send_header('Content-Security-Policy', "default-src 'self'; script-src 'self' https://www.instagram.com; style-src 'self'; img-src 'self' https: data:; media-src 'self' https:; frame-src https://www.tiktok.com https://www.instagram.com https://www.youtube.com; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
         self.end_headers()
         self.wfile.write(body)
 

@@ -59,7 +59,8 @@ def groups(posts, analyses):
     for p in posts:
         a=analyses.get(p['id'],{});key=a.get('pattern_key')
         if not key:continue
-        g=grouped.setdefault((p['distribution']=='paid',key),{'key':key,'distribution':'paid' if p['distribution']=='paid' else 'organic / unverified','post_ids':[],'creators':set(),'multiples':[]})
+        scope = 'paid' if p['distribution']=='paid' else 'source evidence' if p.get('source_kind') in ('code','web','media') else 'organic / unverified'
+        g=grouped.setdefault((scope,key),{'key':key,'distribution':scope,'post_ids':[],'creators':set(),'multiples':[]})
         g['post_ids'].append(p['id'])
         if p.get('creator'):g['creators'].add((p['platform'],p['creator'].lower()))
         m=p.get('performance',{}).get('multiple')
@@ -78,6 +79,7 @@ def cohort_rankings(posts):
     now=datetime.now(timezone.utc)
     pools={}
     for p in posts:
+        if p.get('source_kind') in ('code','web','media'):continue
         if p.get('distribution')=='paid' or not p.get('category') or not p.get('published_at'):continue
         snaps=p.get('snapshots',[])
         if not snaps:continue

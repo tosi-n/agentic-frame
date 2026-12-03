@@ -19,7 +19,11 @@ const findRef = id => allReferences().find(p => p.id === id);
 const isAd = p => p.platform === 'meta';
 const canonical = value => JSON.stringify(value, (k,v) => v && typeof v==='object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))) : v);
 const tags = values => values.filter(Boolean).map(v => `<span class="tag">${escapeHTML(v)}</span>`).join('');
-const platformName = p => isAd(p) ? 'Meta ad' : p.platform === 'tiktok' ? 'TikTok' : p.platform === 'instagram' ? 'Instagram' : (p.platform || 'Platform unknown');
+const platformName = p => ({meta:'Meta ad', tiktok:'TikTok', instagram:'Instagram', x:'X', linkedin:'LinkedIn', youtube:'YouTube', github:'GitHub', media:'Direct media', web:p.source_label || 'Web'})[p.platform] || p.source_label || p.platform || 'Source unknown';
+const evidenceOnly = p => ['code','web','media'].includes(p.source_kind);
+const sourceLink = p => safeHTTPS(p.original_url || p.url);
+const previewAvailable = p => ['tiktok','instagram','youtube'].includes(p.platform) || !!p.media?.length;
+const previewNote = p => p.media?.length ? `Loads supplied media from ${new URL(p.media[0].url).hostname} on request. Availability, rights and playback are not guaranteed; HLS requires native browser support.` : ['tiktok','instagram','youtube'].includes(p.platform) ? `Loads the official ${platformName(p)} player on request. The platform may restrict embedding.` : p.platform === 'github' ? 'Code/repository evidence, not an observed video. Open the original source; attach evidenced media for playback.' : `No supported inline player or supplied media for this ${platformName(p)} reference. Open the original source; inaccessible media remains an evidence gap.`;
 const tone = id => [...String(id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 6;
 const initial = name => (String(name || '?').replace(/^@/, '')[0] || '?').toUpperCase();
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -92,7 +96,7 @@ function filteredPosts() {
     ['platform','category','industry','segment','format','publisher','distribution'].every(k => !$('#'+k).value || p[k] === $('#'+k).value) &&
     (!$('#advertiser').value || p.creator === $('#advertiser').value) && (!$('#country').value || p.country === $('#country').value) &&
     (!$('#ad-status').value || isAd(p) && ($('#ad-status').value==='unknown' ? p.active==null : p.active===($('#ad-status').value==='active'))) &&
-    [p.title,p.creator,p.fit,p.pattern,p.category,p.segment,p.industry,p.text,analysisFor(p)?.hook?.text,analysisFor(p)?.pattern_key].join(' ').toLowerCase().includes(query));
+    [p.title,p.creator,p.fit,p.pattern,p.category,p.segment,p.industry,p.text,p.source_label,p.original_url,analysisFor(p)?.hook?.text,analysisFor(p)?.pattern_key].join(' ').toLowerCase().includes(query));
   const sort = $('#sort').value;
   const metric = p => sort === 'newest' ? (isAd(p) ? p.performance.observed_at ? Date.parse(p.performance.observed_at) : null : p.published_at ? Date.parse(p.published_at) : null) : p.performance[sort];
   posts.sort((a,b) => {const av=metric(a),bv=metric(b); return av == null ? bv == null ? a.id.localeCompare(b.id) : 1 : bv == null ? -1 : bv-av;});
@@ -124,6 +128,7 @@ function coverHTML(p) {
 }
 function metricCells(p) {
   const m = p.performance || {};
+  if (evidenceOnly(p)) return `<div><dt>Source type</dt><dd>${escapeHTML(p.source_kind)}</dd></div><div><dt>Media links</dt><dd>${p.media?.length || 0}</dd></div><div><dt>Published</dt><dd>${p.published_at ? escapeHTML(date(p.published_at)) : '<span class="unknown">unknown</span>'}</dd></div>`;
   if (isAd(p)) return `<div><dt>Since start</dt><dd>${m.days_since_start == null ? '<span class="unknown">unknown</span>' : fmt(m.days_since_start) + 'd'}</dd></div><div><dt>Collected</dt><dd>${m.observed_at ? escapeHTML(date(m.observed_at)) : '<span class="unknown">unknown</span>'}</dd></div><div><dt>Country</dt><dd>${p.country ? escapeHTML(p.country) : '<span class="unknown">unknown</span>'}</dd></div>`;
   return `<div><dt>Views</dt><dd>${m.views == null ? '<span class="unknown">not observed</span>' : fmt(m.views)}</dd></div><div><dt>Growth / h</dt><dd>${m.views_per_hour == null ? `<span class="unknown" title="${escapeHTML(m.caveat || 'Two comparable fresh observations required')}">unknown</span>` : '+' + fmt(m.views_per_hour)}</dd></div><div><dt>Published</dt><dd>${p.published_at ? escapeHTML(date(p.published_at)) : '<span class="unknown">unknown</span>'}</dd></div>`;
 }
@@ -134,7 +139,7 @@ function cardHTML(p) {
     : m.multiple != null ? `<span class="badge accent" title="Latest views divided by the creator's median for comparable posts">${m.multiple.toFixed(1)}× creator baseline</span>`
     : rank ? `<span class="badge" title="${escapeHTML(rank.scope)}">#${rank.rank} of ${rank.sample_size} in sample</span>` : '';
   const followers = p.creator_followers != null ? `${fmt(p.creator_followers)} followers` : ad ? 'Advertiser' : 'followers unknown';
-  const distribution = ad ? 'Paid · Meta' : p.distribution === 'organic' ? 'Verified organic' : 'Distribution unverified';
+  const distribution = ad ? 'Paid · Meta' : evidenceOnly(p) ? 'Source evidence · ' + p.source_kind : p.distribution === 'organic' ? 'Verified organic' : 'Distribution unverified';
   return `<article class="card${selected.has(p.id) ? ' is-selected' : ''}${ad ? ' is-ad' : ''}" data-card="${id}">
   <div class="cover">${coverHTML(p)}
     <button class="cover-hit" data-open="${id}" tabindex="-1" aria-hidden="true"><span class="play" aria-hidden="true">▶</span></button>
@@ -172,8 +177,8 @@ function renderCards() {
   $('#watch-count').textContent = (state.watchlist || []).length;
   $('#count-organic').textContent = organic.length; $('#count-ads').textContent = state.ads.length; $('#count-saved').textContent = all.filter(p => p.saved).length;
   [['#all-posts', !shortlist && shelf === 'organic'], ['#ad-posts', adsView], ['#saved-posts', shortlist]].forEach(([q, on]) => {$(q).classList.toggle('selected', on); $(q).setAttribute('aria-pressed', on);});
-  $('#shelf-note').textContent = shortlist ? 'Saved organic posts and ads. Their measures stay separate.' : adsView ? 'AdRadar records. Activity and start dates are observations, not spend or performance.' : 'Organic and distribution-unverified posts. Paid posts are excluded.';
-  const scope = shortlist ? 'saved' : adsView ? 'Meta ads' : 'organic';
+  $('#shelf-note').textContent = shortlist ? 'Saved references and ads. Their source types and measures stay separate.' : adsView ? 'AdRadar records. Activity and start dates are observations, not spend or performance.' : 'Social, video, code and web references. Paid posts are excluded; source types and metrics remain distinct.';
+  const scope = shortlist ? 'saved' : adsView ? 'Meta ads' : 'discovery';
   const shelfTotal = shortlist ? all.filter(matchesSaved).length : adsView ? state.ads.length : organic.length;
   $('#result-count').textContent = posts.length === shelfTotal ? `${plural(posts.length, 'reference')} · ${scope}` : `${posts.length} of ${shelfTotal} ${scope} references`;
   $('#empty').hidden = all.length > 0;
@@ -210,7 +215,7 @@ function renderIntelligence(posts) {
   $('#pattern-list').innerHTML = groups.length ? groups.map(g => `<article class="pattern-card ${g.distribution === 'paid' ? 'is-ad' : ''}">
     <h3>${escapeHTML(g.key)}</h3>
     <div class="pattern-top"><span class="chip ${g.distribution === 'paid' ? 'ad' : ''}">${escapeHTML(g.distribution)}</span><span class="chip ${g.creator_count >= 2 ? 'accent' : ''}">${escapeHTML(g.label)}</span></div>
-    <p>${plural(g.creator_count, 'distinct account')} · ${plural(g.post_ids.length, 'reference')} · <span class="muted">${g.measured_count ? `${g.above_baseline_count} of ${g.measured_count} measured above creator baseline` : 'no comparable baseline measured'}</span></p>
+    <p>${plural(g.creator_count, g.distribution === 'source evidence' ? 'source identity' : 'distinct account')} · ${plural(g.post_ids.length, 'reference')} · <span class="muted">${g.measured_count ? `${g.above_baseline_count} of ${g.measured_count} measured above creator baseline` : 'no comparable baseline measured'}</span></p>
     <div class="pattern-refs">${g.post_ids.map(id => {const r = findRef(id); return `<button class="ref-pill" data-open="${escapeHTML(id)}"><span class="avatar tone-${tone(r?.creator || id)}" aria-hidden="true">${escapeHTML(initial(r?.creator))}</span>${escapeHTML(r?.creator || 'Reference')}</button>`;}).join('')}</div>
   </article>`).join('') : '<p class="muted small pattern-empty">No format groups yet. Open a reference and choose <b>Analyze content</b>. Groups describe collected evidence, never market-wide trends.</p>';
 }
@@ -232,23 +237,24 @@ function renderDetail(p) {
   const stale = a && a.brief_hash !== state.brief_hash;
   const metricStrip = ad
     ? `<div><dt>Days since start</dt><dd>${m.days_since_start == null ? '—' : fmt(m.days_since_start)}</dd></div><div><dt>Status at collection</dt><dd>${p.active == null ? 'Unknown' : p.active ? 'Active' : 'Inactive'}</dd></div><div><dt>Collected</dt><dd>${escapeHTML(dateTime(m.observed_at))}</dd></div><div><dt>Country</dt><dd>${escapeHTML(p.country || 'Unknown')}</dd></div>`
+    : evidenceOnly(p) ? `<div><dt>Source type</dt><dd>${escapeHTML(p.source_kind)}</dd></div><div><dt>Media links</dt><dd>${p.media?.length || 0}</dd></div><div><dt>Published</dt><dd>${escapeHTML(date(p.published_at))}</dd></div><div><dt>Source</dt><dd>${escapeHTML(platformName(p))}</dd></div>`
     : `<div><dt>Views (latest)</dt><dd>${fmt(m.views)}</dd></div><div><dt>vs creator baseline</dt><dd>${m.multiple == null ? '—' : m.multiple.toFixed(1) + '×'}</dd></div><div><dt>Measured growth</dt><dd>${m.views_per_hour == null ? '—' : '+' + fmt(m.views_per_hour) + '/h'}</dd></div><div><dt>Followers</dt><dd>${p.creator_followers == null ? '—' : fmt(p.creator_followers)}</dd></div>`;
-  const caveat = ad ? m.caveat : m.views_per_hour == null ? (m.caveat || 'Two comparable fresh observations required') : `Growth measured ${dateTime(m.interval?.[0])} → ${dateTime(m.interval?.[1])} (observation times).`;
+  const caveat = ad ? m.caveat : evidenceOnly(p) ? 'Source evidence, not a social-view performance ranking. See Evidence for dated observations.' : m.views_per_hour == null ? (m.caveat || 'Two comparable fresh observations required') : `Growth measured ${dateTime(m.interval?.[0])} → ${dateTime(m.interval?.[1])} (observation times).`;
   const labels = {hook:'Hook', spoken_opening:'Spoken first line', opening_visual:'Opening visuals', caption:'Caption', format:'Format', cta:'Call to action', pattern:'Transferable move', performance_hypothesis:'Why it may have performed · hypothesis'};
   const tabs = [['overview','Overview'], ['breakdown', a ? 'Breakdown' : 'Breakdown · none'], ['transcript', `Transcript${a?.transcript?.length ? ' · ' + a.transcript.length : ''}`], ['evidence','Evidence']];
   const latestSnap = (p.snapshots || []).slice().sort((x, y) => Date.parse(y.retrieved_at) - Date.parse(x.retrieved_at))[0];
   $('#detail-content').innerHTML = `<div class="detail">
   <div class="detail-media">
-    <div class="embed-container" id="embed">${ad ? `<button class="btn primary" id="load-ad-media" ${p.media?.length ? '' : 'disabled'}>Load returned media ▶</button><span class="small muted">${p.media?.length ? 'Uses the media URL returned by AdRadar. It may have expired.' : p.media_status === 'none_returned' ? 'AdRadar returned no media for this ad.' : 'Media availability unknown.'}</span>` : `<button class="btn primary" id="load-embed">Load ${escapeHTML(platformName(p))} preview ▶</button><span class="small muted">Loads the platform's own player from ${escapeHTML(platformName(p))}.</span>`}</div>
-    ${ad && p.media?.length > 1 ? `<div id="ad-media-choices" class="media-choices">${p.media.map((x, i) => `<button class="btn ghost small" data-media-index="${i}">${escapeHTML(x.type)} ${i + 1}</button>`).join('')}</div>` : ''}
-    <a class="source-link" href="${escapeHTML(safeHTTPS(p.url))}" target="_blank" rel="noopener noreferrer">${ad ? p.source_kind === 'collection' ? 'Open collected advertiser library' : 'Open original Meta ad' : 'Open original post'} ↗</a>
+    <div class="embed-container" id="embed">${ad ? `<button class="btn primary" id="load-ad-media" ${p.media?.length ? '' : 'disabled'}>Load returned media ▶</button><span class="small muted">${p.media?.length ? 'Uses the media URL returned by AdRadar. It may have expired.' : p.media_status === 'none_returned' ? 'AdRadar returned no media for this ad.' : 'Media availability unknown.'}</span>` : `<button class="btn primary" id="load-embed" ${previewAvailable(p) ? '' : 'disabled'}>${previewAvailable(p) ? 'Load ' + escapeHTML(platformName(p)) + ' preview ▶' : 'Inline preview unavailable'}</button><span class="small muted">${escapeHTML(previewNote(p))}</span>`}</div>
+    ${p.media?.length > 1 ? `<div id="ad-media-choices" class="media-choices">${p.media.map((x, i) => `<button class="btn ghost small" data-media-index="${i}">${escapeHTML(x.type)} ${i + 1}</button>`).join('')}</div>` : ''}
+    <a class="source-link" href="${escapeHTML(sourceLink(p))}" target="_blank" rel="noopener noreferrer">${ad ? p.source_kind === 'collection' ? 'Open collected advertiser library' : 'Open original Meta ad' : 'Open original source'} ↗</a>
     <p class="small muted">${playable ? 'Showing the local analysis preview — beats and transcript lines seek it.' : 'If embedding is unavailable, use the original link. Platform restrictions and removed posts can prevent playback.'}</p>
   </div>
   <div class="detail-main">
     <header class="detail-head">
       <div class="detail-eyebrow"><span class="platform-chip ${ad ? 'ad' : escapeHTML(p.platform)}">${escapeHTML(platformName(p))}</span><span class="avatar tone-${tone(p.creator || p.id)}" aria-hidden="true">${escapeHTML(initial(p.creator))}</span><b>${escapeHTML(p.creator || 'Creator unknown')}</b>${isWatched(p) ? '<span class="watching">◉ watching</span>' : ''}</div>
       <h2 id="detail-title">${escapeHTML(p.title || 'Untitled reference')}</h2>
-      <p class="meta">${ad ? `Collected ${escapeHTML(dateTime(m.observed_at))} · Ad ${escapeHTML(p.ad_id || '')} · Paid` : `Published ${escapeHTML(date(p.published_at))}${latestSnap ? ` · last observed ${escapeHTML(dateTime(latestSnap.observed_at || latestSnap.retrieved_at))}${latestSnap.observed_at ? '' : ' (receipt time; observation time unknown)'}` : ' · no metric observations'} · ${p.distribution === 'organic' ? 'Verified organic' : 'Distribution unverified'}`}</p>
+      <p class="meta">${ad ? `Collected ${escapeHTML(dateTime(m.observed_at))} · Ad ${escapeHTML(p.ad_id || '')} · Paid` : `Published ${escapeHTML(date(p.published_at))}${latestSnap ? ` · last observed ${escapeHTML(dateTime(latestSnap.observed_at || latestSnap.retrieved_at))}${latestSnap.observed_at ? '' : ' (receipt time; observation time unknown)'}` : ' · no metric observations'} · ${p.distribution === 'organic' ? 'Verified organic' : 'Distribution unverified'} · ${escapeHTML(p.source_kind || 'social_post')}`}</p>
       <div class="tags">${tags([p.category, p.industry, p.segment, p.format])}</div>
     </header>
     <div class="detail-actions">
@@ -264,6 +270,7 @@ function renderDetail(p) {
     <div class="tabs" role="tablist" aria-label="Reference sections">${tabs.map(([k, l]) => `<button role="tab" id="tab-${k}" aria-controls="panel-${k}" aria-selected="${k === detailTab}" tabindex="${k === detailTab ? 0 : -1}" data-detail-tab="${k}">${escapeHTML(l)}</button>`).join('')}</div>
     <section class="tab-panel" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview">
       ${ad ? `<h4>Collected creative</h4><p class="prose">${escapeHTML(p.text || 'Text unavailable')}</p>` : ''}
+      ${!ad ? `<h4>Source evidence</h4><p class="small muted">${escapeHTML(previewNote(p))}</p>${(p.gaps || []).map(g => `<p class="notice warn">${escapeHTML(g)}</p>`).join('')}${(p.provenance || []).map(e => `<p class="prose"><a href="${escapeHTML(safeHTTPS(e.url))}" target="_blank" rel="noopener noreferrer">${escapeHTML(e.url)}</a><br>${escapeHTML(e.note)} <span class="small muted">Checked ${escapeHTML(dateTime(e.checked_at))}</span></p>`).join('')}${(p.media || []).map(m => `<p class="small muted">${escapeHTML(m.type)} · ${escapeHTML(m.verification || 'unverified')} · checked ${escapeHTML(dateTime(m.checked_at))} · ${escapeHTML(m.note || '')}</p>`).join('')}` : ''}
       <h4>Why it fits your brief</h4><p class="prose">${escapeHTML(p.fit || 'Not analyzed yet. Use Analyze fit in the library to classify against your brief.')}</p>
       <h4>Transferable pattern</h4><p class="prose">${escapeHTML(a?.pattern?.text || p.pattern || 'Not analyzed yet.')}</p>
       ${a ? `<div class="mini-grid">${['hook','spoken_opening','opening_visual','cta'].map(k => claimHTML(k, labels[k], a[k])).join('')}</div><button class="text-button" data-detail-tab="breakdown">Full breakdown →</button>` : `<div class="notice">No content breakdown yet. <b>Analyze content</b> reads accessible media/captions to reveal the hook, opening, transcript and timed beats.</div>`}
@@ -288,8 +295,9 @@ function renderDetail(p) {
       <h4>Breakdown evidence</h4><div class="table-wrap"><table class="evidence-table"><thead><tr><th>ID</th><th>Kind</th><th>Source</th><th>At</th><th>Note</th></tr></thead><tbody>${(a.evidence || []).map(e => `<tr id="ev-${escapeHTML(e.id)}"><td><code>${escapeHTML(e.id)}</code></td><td>${escapeHTML(e.kind)}</td><td class="wrap">${escapeHTML(e.source)}</td><td>${e.at == null ? '—' : seconds(e.at)}</td><td>${escapeHTML(e.text || '')}</td></tr>`).join('')}</tbody></table></div>
       ${artifacts.length ? `<h4>Analysis artifacts</h4><div class="artifact-links">${artifacts.map(f => `<a class="btn ghost small" href="${escapeHTML(f.url)}" target="_blank" rel="noopener">${escapeHTML(f.label)} ↗</a>`).join('')}</div>` : a.job_id ? '' : '<p class="small muted">Imported breakdown: its original job artifacts are not in this studio.</p>'}` : ''}
       <h4>${ad ? 'Collection evidence' : 'Metric observations'}</h4>
+      ${!ad ? `<p class="small muted">Metrics below retain their observed meaning. Stars/forks are repository attention, not video views or sales.</p>${(p.snapshots || []).map(snap => `<p>${escapeHTML(dateTime(snap.observed_at))} · ${escapeHTML(snap.provider)} · ${escapeHTML(snap.definition || 'definition unknown')}<br>${Object.entries(snap.metrics || {}).filter(([,v]) => v != null).map(([k,v]) => escapeHTML(k) + ': ' + fmt(v)).join(' · ') || 'No metrics observed'}</p>`).join('')}` : ''}
       ${ad ? '' : `<p class="small muted">Observation time is when the provider measured; receipt time is when this studio collected it. Neither is the publication time.</p>${(p.snapshots || []).length ? `<div class="table-wrap"><table class="evidence-table"><thead><tr><th>Observed</th><th>Received</th><th>Provider</th><th>Views</th><th>Definition</th></tr></thead><tbody>${p.snapshots.map(s => `<tr><td>${s.observed_at ? escapeHTML(dateTime(s.observed_at)) : 'unknown'}</td><td>${escapeHTML(dateTime(s.retrieved_at))}</td><td>${escapeHTML(s.provider)}</td><td>${fmt(s.metrics?.views)}</td><td>${escapeHTML(s.definition || 'unknown')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">No observations collected.</p>'}`}
-      <details class="disclosure"><summary>Raw evidence JSON</summary><pre>${escapeHTML(JSON.stringify(ad ? {evidence:p.evidence, observations:p.observations, media_status:p.media_status} : {evidence:p.evidence, baseline:p.baseline, creator_followers:p.creator_followers, creator_evidence:p.creator_evidence, creator_observed_at:p.creator_observed_at, snapshots:p.snapshots}, null, 2))}</pre></details>
+      <details class="disclosure"><summary>Raw evidence JSON</summary><pre>${escapeHTML(JSON.stringify(ad ? {evidence:p.evidence, observations:p.observations, media_status:p.media_status} : {source_kind:p.source_kind, original_url:p.original_url, provenance:p.provenance, media:p.media, gaps:p.gaps, evidence:p.evidence, baseline:p.baseline, creator_followers:p.creator_followers, creator_evidence:p.creator_evidence, creator_observed_at:p.creator_observed_at, snapshots:p.snapshots}, null, 2))}</pre></details>
     </section>
   </div></div>`;
   wireDetail(p, a, playable);
@@ -317,13 +325,16 @@ function wireDetail(p, a, playable) {
       el.src = safeHTTPS(media.url); el.referrerPolicy = 'no-referrer'; el.addEventListener('error', () => {target.replaceChildren(); say('Media unavailable — the returned URL may have expired. Open the original library link.');}); target.append(el);};
     $('#load-ad-media')?.addEventListener('click', () => load(0));
     $$('[data-media-index]', box).forEach(b => b.onclick = () => load(Number(b.dataset.mediaIndex)));
-  } else $('#load-embed')?.addEventListener('click', () => loadEmbed(p));
+  } else {
+    $('#load-embed')?.addEventListener('click', () => loadEmbed(p));
+    $$('[data-media-index]', box).forEach(b => b.onclick = () => loadReferenceMedia(p, Number(b.dataset.mediaIndex)));
+  }
   if (playable) {const video = document.createElement('video'); video.controls = true; video.preload = 'metadata'; video.src = playable.url; video.id = 'analysis-preview'; $('#embed').replaceChildren(video);}
   $('#adapt-one').onclick = () => {closeDetail(); openAdapt([p.id]);};
   $('#analyze-reference').onclick = () => {closeDetail(); openAnalysis([p.id]);};
   $('#watch-reference').onclick = async () => {if (await action('watch', {id:p.id, watching:!isWatched(p)}, isWatched(p) ? 'Creator removed from watchlist' : 'Creator watched. The next search plan includes them; nothing runs automatically.')) renderDetail(findRef(p.id));};
   $('#copy-reference').onclick = async () => {
-    const text = ['$daily-content', 'Use this reference to create an original adaptation for the current approved brief.', 'Source: ' + p.url, 'Reference ID: ' + p.id,
+    const text = ['$daily-content', 'Use this reference to create an original adaptation for the current approved brief.', 'Source: ' + (p.original_url || p.url), 'Source evidence: ' + JSON.stringify({source_kind:p.source_kind, provenance:p.provenance, media:p.media, gaps:p.gaps}), 'Reference ID: ' + p.id,
       'Breakdown: ' + JSON.stringify(a || {status:'not_analyzed'}), 'Do not copy source footage or unverified claims. Use the Content Studio bridge for production.'].join('\n');
     try {await navigator.clipboard.writeText(text); toast('Agent brief copied');} catch {toast('Clipboard unavailable; export research to share the breakdown', 'error');}
   };
@@ -335,17 +346,40 @@ function wireDetail(p, a, playable) {
   $$('[data-seek]', box).forEach(b => b.onclick = () => {const video = $('#analysis-preview'); if (video) {video.currentTime = Number(b.dataset.seek); video.play().catch(() => {}); video.focus();}});
   selectDetailTab(detailTab);
 }
+function loadReferenceMedia(p, index = 0) {
+  const container = $('#embed'), media = p.media?.[index]; container.replaceChildren();
+  const say = text => {const message = document.createElement('p'); message.className = 'notice'; message.textContent = text; container.append(message);};
+  if (!media || !safeHTTPS(media.url)) return say('No valid supplied media. Open the original source.');
+  const link = document.createElement('a'); link.href = media.url; link.textContent = 'Open supplied media ↗'; link.target = '_blank'; link.rel = 'noopener noreferrer'; container.append(link);
+  const el = document.createElement(media.type === 'image' ? 'img' : 'video');
+  if (media.type === 'image') el.alt = 'Supplied reference image';
+  else {
+    el.controls = true; el.preload = 'metadata';
+    if (media.type === 'hls' && !el.canPlayType('application/vnd.apple.mpegurl') && !el.canPlayType('application/x-mpegURL')) {
+      return say('This browser cannot play HLS natively. Open the supplied stream in an HLS-capable browser/player, or provide an authorized MP4/local clip. Manifest availability does not verify playback or transcript.');
+    }
+  }
+  el.addEventListener('error', () => {el.remove(); say('Media failed to load or decode. It may be expired, inaccessible, or unsupported. Open the original source or supply an authorized local clip; no transcript or timing was inferred.');});
+  el.src = media.url; el.referrerPolicy = 'no-referrer'; container.append(el);
+}
 function loadEmbed(p) {
+  if (p.media?.length) return loadReferenceMedia(p);
+
   const container = $('#embed'); container.replaceChildren();
   if (p.platform === 'tiktok') {
     const id = p.id.split(':')[1]; if (!/^\d+$/.test(id)) {container.textContent = 'Preview unavailable. Open the original post.'; return;}
     const iframe = document.createElement('iframe'); iframe.src = `https://www.tiktok.com/player/v1/${id}?autoplay=0&controls=1`; iframe.title = 'TikTok original post'; iframe.allow = 'fullscreen'; iframe.referrerPolicy = 'no-referrer'; container.append(iframe);
-  } else {
+  } else if (p.platform === 'youtube') {
+    const id = p.id.split(':')[1];
+    if (!/^[\w-]{11}$/.test(id)) {container.textContent = 'Invalid YouTube reference. Open the original source.'; return;}
+    container.classList.add('landscape-player');
+    const iframe = document.createElement('iframe'); iframe.src = `https://www.youtube.com/embed/${id}?autoplay=0`; iframe.title = 'YouTube original video'; iframe.allow = 'fullscreen'; iframe.referrerPolicy = 'strict-origin-when-cross-origin'; container.append(iframe);
+  } else if (p.platform === 'instagram') {
     const quote = document.createElement('blockquote'); quote.className = 'instagram-media'; quote.dataset.instgrmPermalink = p.url; quote.dataset.instgrmVersion = '14';
     const link = document.createElement('a'); link.href = p.url; link.textContent = 'View original on Instagram'; link.target = '_blank'; link.rel = 'noopener noreferrer'; quote.append(link); container.append(quote);
     if (window.instgrm) window.instgrm.Embeds.process();
     else if (!$('#instagram-script')) {const script = document.createElement('script'); script.id = 'instagram-script'; script.src = 'https://www.instagram.com/embed.js'; script.async = true; document.body.append(script);}
-  }
+  } else container.textContent = previewNote(p);
 }
 function closeDetail() {$('#detail-dialog').close();}
 

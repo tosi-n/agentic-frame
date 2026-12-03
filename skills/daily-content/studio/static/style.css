@@ -423,3 +423,7 @@ span.beat-time,.beat-time:disabled{color:var(--faint);border-color:var(--line-2)
 .saved-list-choice input { width: auto; }
 #quick-list-form { margin-top: 24px; }
 #save-context { max-height: 6em; overflow: auto; }
+
+.embed-container.landscape-player { min-height: 200px; }
+.embed-container.landscape-player iframe { height: auto; min-height: 200px; aspect-ratio: 16 / 9; }
+.prose a { overflow-wrap: anywhere; }
