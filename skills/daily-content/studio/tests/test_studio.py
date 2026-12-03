@@ -49,6 +49,45 @@ class StudioTests(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
         self.app=Studio(self.tmp.name,RESEARCH)
 
+    def test_named_saved_lists_persist_and_roundtrip(self):
+        self.app.dispatch('import', {'posts':[post()]})
+        pid = self.app.state['posts'][0]['id']
+        for name in ['Demos', 'Hooks']:
+            self.app.dispatch('saved_list', {'operation':'create', 'name':name})
+        ids = [x['id'] for x in self.app.state['saved_lists']]
+        self.app.dispatch('save', {'id':pid, 'saved':True, 'list_ids':ids})
+        self.app.dispatch('import', {'posts':[post(title='Refreshed')]})
+        reopened = Studio(self.tmp.name, RESEARCH)
+        self.assertTrue(reopened.state['posts'][0]['saved'])
+        self.assertTrue(all(pid in x['reference_ids'] for x in reopened.state['saved_lists']))
+        with tempfile.TemporaryDirectory() as root:
+            other = Studio(root, RESEARCH)
+            payload = {k:copy.deepcopy(reopened.state[k]) for k in ['posts','saved_lists']}
+            other.dispatch('import', payload)
+            other.dispatch('import', payload)
+            self.assertEqual(other.state['saved_lists'], reopened.state['saved_lists'])
+        self.app.dispatch('saved_list', {'operation':'rename','id':ids[0],'name':'Product demos'})
+        self.app.dispatch('saved_list', {'operation':'delete','id':ids[0]})
+        self.assertTrue(self.app.state['posts'][0]['saved'])
+        self.app.dispatch('save', {'id':pid,'saved':False})
+        self.assertEqual(self.app.state['saved_lists'][0]['reference_ids'], [])
+
+    def test_named_saved_lists_validation_is_atomic(self):
+        self.app.dispatch('import', {'posts':[post(saved=True)]})
+        pid = self.app.state['posts'][0]['id']
+        self.app.dispatch('saved_list', {'operation':'create','name':'Ideas'})
+        for payload in [{'operation':'create','name':' ideas '}, {'operation':'create','name':'  '},
+                        {'operation':'rename','id':'missing','name':'New'}]:
+            before = copy.deepcopy(self.app.state)
+            with self.assertRaises(ValueError): self.app.dispatch('saved_list',payload)
+            self.assertEqual(self.app.state,before)
+        with self.assertRaises(ValueError): self.app.dispatch('save',{'id':pid,'saved':True,'list_ids':['missing']})
+        before = copy.deepcopy(self.app.state)
+        with self.assertRaises(ValueError):
+            self.app.dispatch('import', {'posts':[post(title='Do not apply')], 'saved_lists':[{'id':'new','name':'Bad','reference_ids':['missing']}]})
+        self.assertEqual(self.app.state,before)
+        self.assertTrue(self.app.state['posts'][0]['saved'])
+
     def test_approval_invalidated_on_brief_or_plan_edit(self):
         self.app.dispatch('plan',{'plan':plan()})
         self.app.dispatch('approve',{})

@@ -417,3 +417,9 @@ span.beat-time,.beat-time:disabled{color:var(--faint);border-color:var(--line-2)
   dialog{padding:20px 16px}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.saved-list-controls { margin: 12px 0; flex-wrap: wrap; align-items: end; }
+.saved-list-choice { display: flex; gap: 10px; align-items: center; padding: 10px 0; }
+.saved-list-choice input { width: auto; }
+#quick-list-form { margin-top: 24px; }
+#save-context { max-height: 6em; overflow: auto; }

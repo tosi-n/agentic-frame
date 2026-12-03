@@ -23,6 +23,9 @@ const platformName = p => isAd(p) ? 'Meta ad' : p.platform === 'tiktok' ? 'TikTo
 const tone = id => [...String(id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 6;
 const initial = name => (String(name || '?').replace(/^@/, '')[0] || '?').toUpperCase();
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+let savedListId = '', savingReferenceId;
+const savedLists = () => state?.saved_lists || [];
+const matchesSaved = p => p.saved && (!savedListId || savedLists().some(l => l.id === savedListId && l.reference_ids.includes(p.id)));
 const brokenThumbs = new Set(); // failed thumbnail URLs render the fallback on later re-renders instead of refetching
 const ACTIVE = ['queued', 'running'], ATTENTION = ['blocked', 'needs_input', 'interrupted', 'partial'], DONE = ['complete', 'no_data'];
 const anyDirty = () => briefDirty || planDirty || adPlanDirty;
@@ -85,7 +88,7 @@ function activityMatches(p) {
 }
 function filteredPosts() {
   const query = $('#query').value.trim().toLowerCase();
-  const posts = allReferences().filter(p => activityMatches(p) && (shortlist ? p.saved : shelf==='ads' ? isAd(p) : !isAd(p)&&p.distribution!=='paid') &&
+  const posts = allReferences().filter(p => activityMatches(p) && (shortlist ? matchesSaved(p) : shelf==='ads' ? isAd(p) : !isAd(p)&&p.distribution!=='paid') &&
     ['platform','category','industry','segment','format','publisher','distribution'].every(k => !$('#'+k).value || p[k] === $('#'+k).value) &&
     (!$('#advertiser').value || p.creator === $('#advertiser').value) && (!$('#country').value || p.country === $('#country').value) &&
     (!$('#ad-status').value || isAd(p) && ($('#ad-status').value==='unknown' ? p.active==null : p.active===($('#ad-status').value==='active'))) &&
@@ -138,7 +141,7 @@ function cardHTML(p) {
     <span class="platform-chip ${ad ? 'ad' : escapeHTML(p.platform)}">${escapeHTML(platformName(p))}</span>
     <div class="cover-flags">${!meta.seen_at ? '<span class="flag new" title="Not opened in this studio yet">Unseen</span>' : ''}${analysed ? `<span class="flag" title="Content breakdown available">Breakdown</span>` : ''}</div>
     ${badge}
-    <button class="save${p.saved ? ' saved' : ''}" data-save="${id}" aria-label="${p.saved ? 'Remove from saved' : 'Save'}: ${title}" aria-pressed="${!!p.saved}"><span aria-hidden="true">${p.saved ? '★' : '☆'}</span></button>
+    <button class="save${p.saved ? ' saved' : ''}" data-save="${id}" aria-label="${p.saved ? 'Edit saved lists' : 'Save'}: ${title}" aria-pressed="${!!p.saved}"><span aria-hidden="true">${p.saved ? '★' : '☆'}</span></button>
     <label class="pick"><input type="checkbox" data-select="${id}" ${selected.has(p.id) ? 'checked' : ''}><span class="sr-only">Select ${title}</span><span class="pick-box" aria-hidden="true"></span></label>
   </div>
   <div class="card-body">
@@ -158,6 +161,7 @@ function rememberFocus(container) {
 function renderCards() {
   if (!state) return;
   const adsView = shelf === 'ads' && !shortlist;
+  renderSavedListFilter();
   renderFilterState(adsView);
   const posts = filteredPosts(), all = allReferences();
   const organic = state.posts.filter(p => p.distribution !== 'paid');
@@ -170,7 +174,7 @@ function renderCards() {
   [['#all-posts', !shortlist && shelf === 'organic'], ['#ad-posts', adsView], ['#saved-posts', shortlist]].forEach(([q, on]) => {$(q).classList.toggle('selected', on); $(q).setAttribute('aria-pressed', on);});
   $('#shelf-note').textContent = shortlist ? 'Saved organic posts and ads. Their measures stay separate.' : adsView ? 'AdRadar records. Activity and start dates are observations, not spend or performance.' : 'Organic and distribution-unverified posts. Paid posts are excluded.';
   const scope = shortlist ? 'saved' : adsView ? 'Meta ads' : 'organic';
-  const shelfTotal = shortlist ? all.filter(p => p.saved).length : adsView ? state.ads.length : organic.length;
+  const shelfTotal = shortlist ? all.filter(matchesSaved).length : adsView ? state.ads.length : organic.length;
   $('#result-count').textContent = posts.length === shelfTotal ? `${plural(posts.length, 'reference')} · ${scope}` : `${posts.length} of ${shelfTotal} ${scope} references`;
   $('#empty').hidden = all.length > 0;
   $('#library-view .filters').hidden = !all.length;
@@ -252,7 +256,7 @@ function renderDetail(p) {
       <button class="btn ghost" id="analyze-reference">${a ? 'Re-analyze content' : 'Analyze content'}</button>
       <button class="btn ghost" id="watch-reference" ${p.creator ? '' : 'disabled title="Creator identity unknown"'} aria-pressed="${isWatched(p)}">${isWatched(p) ? 'Unwatch creator' : 'Watch creator'}</button>
       <button class="btn ghost" id="copy-reference">Copy agent brief</button>
-      <button class="btn ghost icon${p.saved ? ' saved' : ''}" data-save="${escapeHTML(p.id)}" aria-pressed="${!!p.saved}" aria-label="${p.saved ? 'Remove from saved' : 'Save reference'}">${p.saved ? '★ Saved' : '☆ Save'}</button>
+      <button class="btn ghost icon${p.saved ? ' saved' : ''}" data-save="${escapeHTML(p.id)}" aria-pressed="${!!p.saved}" aria-label="${p.saved ? 'Edit saved lists' : 'Save reference'}">${p.saved ? '★ Saved' : '☆ Save'}</button>
     </div>
     <dl class="metric-strip">${metricStrip}</dl>
     <p class="caveat">${escapeHTML(caveat || '')}${rank ? ` <span class="rank">Rank ${rank.rank} of ${rank.sample_size} collected ${escapeHTML(rank.category)} references — ${escapeHTML(rank.scope)}.</span>` : ''}</p>
@@ -532,7 +536,7 @@ document.addEventListener('click', async e => {
   const close = e.target.closest('[data-close]'); if (close) $('#' + close.dataset.close).close();
   const open = e.target.closest('[data-open]'); if (open) openDetail(open.dataset.open);
   const save = e.target.closest('[data-save]');
-  if (save) {const p = findRef(save.dataset.save); if (await action('save', {id:p.id, saved:!p.saved}, p.saved ? 'Removed from saved' : 'Saved') && $('#detail-dialog').open && detailId === p.id) renderDetail(findRef(p.id));}
+  if (save) openSaveReference(save.dataset.save);
   const revise = e.target.closest('[data-revise]');
   if (revise) {const job = state.jobs.find(j => j.id === revise.dataset.revise); openAdapt(job.payload.posts.map(p => p.id), `Revise the previous draft in jobs/${job.id}.\nOriginal direction: ${job.payload.instructions}\nRequested changes: `);}
   const clear = e.target.closest('[data-clear-filter]'); if (clear) {const el = $('#' + clear.dataset.clearFilter); el.value = ''; renderCards(); $('#query').focus();}
@@ -557,10 +561,10 @@ $('#plan-form').onsubmit = async e => {e.preventDefault(); if (await action('pla
 $('#approve-plan').onclick = async () => {const current = readPlan(); if (JSON.stringify(current) !== JSON.stringify(state.plan)) {if (!await action('plan', {plan:current}, 'Plan saved')) return;} planDirty = false; renderDirty(); await action('approve', {}, 'Search approved for one run'); renderPlan();};
 $('#run-search').onclick = async () => {if (JSON.stringify(readPlan()) !== JSON.stringify(state.plan)) {toast('Unsaved plan changes. Save and approve them before running.', 'error'); return;} if (await action('search', {}, 'Approved collection started')) switchView('production');};
 $('#import-plan').onclick = async () => {try {if (await action('plan', {plan:JSON.parse($('#plan-json').value)}, 'Plan loaded for review')) {planDirty = false; renderDirty(); renderPlan();}} catch (err) {toast(err.message, 'error');}};
-$('#import-file').onchange = async e => {try {const file = e.target.files[0]; if (!file) return; if (file.size > 5e6) throw new Error('Import must be under 5 MB'); const data = JSON.parse(await file.text()); await action('import', Array.isArray(data) ? {posts:data} : data.provenance?.provider === 'adradar' ? {adradar:data} : {posts:data.posts || [], ads:data.ads || [], analyses:data.analyses || {}}, 'Research imported. Approvals are never imported.');} catch (err) {toast(err.message, 'error');} finally {e.target.value = '';}};
+$('#import-file').onchange = async e => {try {const file = e.target.files[0]; if (!file) return; if (file.size > 5e6) throw new Error('Import must be under 5 MB'); const data = JSON.parse(await file.text()); await action('import', Array.isArray(data) ? {posts:data} : data.provenance?.provider === 'adradar' ? {adradar:data} : {posts:data.posts || [], ads:data.ads || [], analyses:data.analyses || {}, saved_lists:data.saved_lists || []}, 'Research imported. Approvals are never imported.');} catch (err) {toast(err.message, 'error');} finally {e.target.value = '';}};
 $('#analyze').onclick = async () => {if (!allReferences().length) return toast('Collect or import references first', 'error'); await startJob('analyze', 'Fit analysis started');};
 $('#all-posts').onclick = () => setShelf('organic'); $('#ad-posts').onclick = () => setShelf('ads'); $('#saved-posts').onclick = () => setShelf('saved');
-function setShelf(value) {shortlist = value === 'saved'; shelf = value === 'saved' ? shelf : value; resetFilters(); renderCards();}
+function setShelf(value) {if (value !== 'saved') savedListId = ''; shortlist = value === 'saved'; shelf = value === 'saved' ? shelf : value; resetFilters(); renderCards();}
 filterControls().forEach(el => el.addEventListener('input', renderCards));
 $('#filters-toggle').onclick = () => {const panel = $('#filter-panel'); panel.hidden = !panel.hidden; $('#filters-toggle').setAttribute('aria-expanded', !panel.hidden); if (!panel.hidden) $('#filter-panel select:not([hidden])')?.focus();};
 $('#clear-filters').onclick = () => {resetFilters(); renderCards(); $('#query').focus();};
@@ -584,7 +588,7 @@ $('#analysis-form').onsubmit = async e => {
   else {$('#analysis-dialog').close(); switchView('production');}
 };
 $('#copy-analysis-handoff').onclick = async () => {try {await navigator.clipboard.writeText($('#analysis-handoff').textContent); toast('Handoff prompt copied');} catch {toast('Select and copy the visible prompt', 'error');}};
-$('#export').onclick = () => {const blob = new Blob([JSON.stringify({schema_version:1, brief:state.brief, plan:state.plan, posts:state.posts.map(({performance,...p}) => p), ads:state.ads.map(({performance,...a}) => a), ad_plan:state.ad_plan, analyses:state.analyses, watchlist:state.watchlist, library_meta:state.library_meta, runs:state.runs}, null, 2)], {type:'application/json'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'organic-research.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('Export downloaded. Import restores references and breakdowns; approvals are never exported.');};
+$('#export').onclick = () => {const blob = new Blob([JSON.stringify({schema_version:1, brief:state.brief, plan:state.plan, posts:state.posts.map(({performance,...p}) => p), ads:state.ads.map(({performance,...a}) => a), ad_plan:state.ad_plan, analyses:state.analyses, watchlist:state.watchlist, saved_lists:state.saved_lists, library_meta:state.library_meta, runs:state.runs}, null, 2)], {type:'application/json'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'organic-research.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('Export downloaded. Import restores references and breakdowns; approvals are never exported.');};
 $('#connection-help').onclick = showConnections;
 $('#organic-search-tab').onclick = () => searchPanel(false); $('#ad-search-tab').onclick = () => searchPanel(true);
 $('#ad-plan-form').onsubmit = async e => {e.preventDefault(); if (await action('ad_plan', {plan:readAdPlan()}, 'Ad scope saved; approval cleared')) {adPlanDirty = false; renderDirty(); renderSearch();}};
@@ -600,3 +604,42 @@ document.addEventListener('keydown', e => {if (e.key === '/' && view === 'librar
   catch (e) {setOffline('Could not connect to the local studio: ' + e.message); $('#loading').hidden = true;}
   setInterval(async () => {try {await refresh();} catch {/* offline banner already shown */}}, 2500);
 })();
+
+// Named lists are workspace data, shared with the chat bridge.
+function listOptions(first) {
+  return `<option value="">${first}</option>` + savedLists().map(l => `<option value="${escapeHTML(l.id)}">${escapeHTML(l.name)} (${l.reference_ids.length})</option>`).join('');
+}
+function renderSavedListFilter() {
+  if (!savedLists().some(l => l.id === savedListId)) savedListId = '';
+  $('#saved-list-filter').innerHTML = listOptions('All saved');
+  $('#saved-list-filter').value = savedListId;
+}
+$('#saved-list-filter').onchange = e => {savedListId = e.target.value; setShelf('saved');};
+$('#manage-lists').onclick = () => {$('#edit-list').innerHTML = listOptions('New list'); $('#list-name').value = ''; $('#delete-list').disabled = true; $('#lists-dialog').showModal();};
+$('#edit-list').onchange = e => {$('#list-name').value = savedLists().find(l => l.id === e.target.value)?.name || ''; $('#delete-list').disabled = !e.target.value;};
+$('#list-editor').onsubmit = async e => {e.preventDefault(); const id = $('#edit-list').value;
+  if (await action('saved_list', {operation:id ? 'rename' : 'create', id, name:$('#list-name').value}, 'List saved')) $('#lists-dialog').close();};
+$('#delete-list').onclick = async () => {if (await action('saved_list', {operation:'delete', id:$('#edit-list').value}, 'List deleted; references remain saved')) $('#lists-dialog').close();};
+function renderSaveChoices(checked) {
+  $('#save-list-choices').innerHTML = savedLists().map(l => `<label class="saved-list-choice"><input type="checkbox" value="${escapeHTML(l.id)}" ${checked.includes(l.id) ? 'checked' : ''}> ${escapeHTML(l.name)}</label>`).join('') || '<p class="muted">No named lists yet. Create your first list below.</p>';
+}
+function openSaveReference(id) {
+  savingReferenceId = id; $('#save-context').textContent = findRef(id)?.title || 'Reference';
+  renderSaveChoices(savedLists().filter(l => l.reference_ids.includes(id)).map(l => l.id));
+  $('#quick-list-name').value = ''; $('#unsave-reference').disabled = !findRef(id)?.saved;
+  $('#save-dialog').showModal();
+}
+$('#quick-list-form').onsubmit = async e => {e.preventDefault();
+  const checked = $$('#save-list-choices input:checked').map(el => el.value), previous = savedLists().map(l => l.id);
+  if (await action('saved_list', {operation:'create', name:$('#quick-list-name').value}, 'List created')) {
+    renderSaveChoices([...checked, ...savedLists().filter(l => !previous.includes(l.id)).map(l => l.id)]); $('#quick-list-name').value = '';
+  }
+};
+async function saveReference(saved) {
+  if (await action('save', {id:savingReferenceId, saved, list_ids:$$('#save-list-choices input:checked').map(el => el.value)}, saved ? 'Saved lists updated' : 'Removed from all saved')) {
+    $('#save-dialog').close();
+    if ($('#detail-dialog').open && detailId === savingReferenceId) renderDetail(findRef(detailId));
+  }
+}
+$('#save-reference-form').onsubmit = e => {e.preventDefault(); saveReference(true);};
+$('#unsave-reference').onclick = () => saveReference(false);

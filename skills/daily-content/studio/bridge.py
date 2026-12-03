@@ -25,7 +25,7 @@ if args.action == 'catalog':
 elif args.action == 'state':
     path = '/api/state'
 else:
-    if args.target not in ('brief', 'plan', 'approve', 'search', 'import', 'save', 'research', 'prepare', 'analyze', 'produce', 'handoff', 'complete', 'ad_plan', 'approve_ads', 'collect_ads', 'prepare_ads', 'analyze_content', 'seen', 'watch'):
+    if args.target not in ('brief', 'plan', 'approve', 'search', 'import', 'save', 'research', 'prepare', 'analyze', 'produce', 'handoff', 'complete', 'ad_plan', 'approve_ads', 'collect_ads', 'prepare_ads', 'analyze_content', 'seen', 'watch', 'saved_list'):
         parser.error('Unsupported action')
     payload = json.loads(Path(args.file).read_text()) if args.file else {}
     data = json.dumps(payload, allow_nan=False).encode()

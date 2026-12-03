@@ -53,6 +53,7 @@ class Studio:
         }
         self.state.setdefault('analyses', {})
         self.state.setdefault('watchlist', [])
+        self.state.setdefault('saved_lists', [])
         self.state.setdefault('library_meta', {})
         self.state.setdefault('ads', [])
         self.state.setdefault('ad_plan', None)
@@ -66,6 +67,26 @@ class Studio:
         for p in self.state['posts'] + self.state['ads']:
             self.state['library_meta'].setdefault(p['id'], {'added_at':self.lib.now(), 'seen_at':None})
         self.lib.atomic(self.state_path, self.state)
+
+    def validated_lists(self, lists, references):
+        if not isinstance(lists, list) or len(lists) > 100:
+            raise ValueError('At most 100 saved lists')
+        known = {p['id'] for p in references}
+        result, ids, names = [], set(), set()
+        for item in lists:
+            if not isinstance(item, dict): raise ValueError('Expected saved list object')
+            lid, name, members = item.get('id'), item.get('name'), item.get('reference_ids')
+            if not isinstance(lid, str) or not lid or len(lid) > 100 or lid in ids:
+                raise ValueError('Saved list IDs must be unique strings')
+            if not isinstance(name, str) or not 1 <= len(name.strip()) <= 80:
+                raise ValueError('List name must contain 1–80 characters')
+            name = name.strip()
+            if name.casefold() in names: raise ValueError('A list with this name already exists')
+            if not isinstance(members, list) or any(not isinstance(m, str) or m not in known for m in members):
+                raise ValueError('Saved list contains unknown references')
+            ids.add(lid); names.add(name.casefold())
+            result.append({'id':lid, 'name':name, 'reference_ids':list(dict.fromkeys(members))})
+        return result
 
     def public(self):
         with self.lock:
@@ -177,6 +198,19 @@ class Studio:
                     for pid, value in data['analyses'].items():
                         if pid not in known: raise ValueError('Unknown analysis reference')
                         imported_analyses[pid] = content_analysis.validate(value)
+                lists = copy.deepcopy(self.state['saved_lists'])
+                if 'saved_lists' in data:
+                    incoming = self.validated_lists(data['saved_lists'], merged + ads)
+                    for item in incoming:
+                        existing = next((x for x in lists if x['id'] == item['id']), None)
+                        if existing:
+                            if existing['name'] != item['name']: raise ValueError('Saved list ID conflicts with an existing name')
+                            existing['reference_ids'] = list(dict.fromkeys(existing['reference_ids'] + item['reference_ids']))
+                        else: lists.append(item)
+                    lists = self.validated_lists(lists, merged + ads)
+                for ref in merged + ads:
+                    if any(ref['id'] in x['reference_ids'] for x in lists): ref['saved'] = True
+                self.state['saved_lists'] = lists
                 self.state['posts'] = merged
                 self.state['ads'] = ads
                 self.state['analyses'].update(imported_analyses)
@@ -191,11 +225,34 @@ class Studio:
                     item = {'platform':post['platform'],'creator':post['creator']}
                     self.state['watchlist'] = [w for w in self.state['watchlist'] if w != item]
                     if data.get('watching'): self.state['watchlist'].append(item)
+            elif action == 'saved_list':
+                lists = copy.deepcopy(self.state['saved_lists'])
+                operation = data.get('operation')
+                if operation == 'create':
+                    lists.append({'id':uuid.uuid4().hex, 'name':data.get('name'), 'reference_ids':[]})
+                elif operation in ('rename', 'delete'):
+                    item = next((x for x in lists if x['id'] == data.get('id')), None)
+                    if item is None: raise ValueError('Saved list not found')
+                    if operation == 'delete': lists.remove(item)
+                    else: item['name'] = data.get('name')
+                else: raise ValueError('Unknown saved list operation')
+                self.state['saved_lists'] = self.validated_lists(lists, self.state['posts'] + self.state['ads'])
             elif action == 'save':
                 post = next((p for p in self.state['posts'] + self.state['ads'] if p['id'] == data.get('id')), None)
                 if post is None:
                     raise ValueError('Post not found')
-                post['saved'] = bool(data.get('saved'))
+                membership = data.get('list_ids')
+                if membership is not None:
+                    known = {x['id'] for x in self.state['saved_lists']}
+                    if not isinstance(membership, list) or any(not isinstance(x, str) or x not in known for x in membership):
+                        raise ValueError('Unknown saved list')
+                saved = bool(data.get('saved'))
+                if not saved: membership = []
+                if membership is not None:
+                    for item in self.state['saved_lists']:
+                        item['reference_ids'] = [pid for pid in item['reference_ids'] if pid != post['id']]
+                        if item['id'] in membership: item['reference_ids'].append(post['id'])
+                post['saved'] = saved
             elif action in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content'):
                 if not external and (not self.agent or not self.codex):
                     raise ValueError('Agent runner unavailable. Start with --enable-agent and a working Codex CLI.')

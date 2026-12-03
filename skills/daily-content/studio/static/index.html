@@ -49,6 +49,10 @@
       <span class="shelf-note" id="shelf-note">Organic and distribution-unverified posts. Paid posts are excluded.</span>
     </div>
 
+    <div class="actions saved-list-controls">
+      <label>Saved list <select id="saved-list-filter"><option value="">All saved</option></select></label>
+      <button class="btn ghost small" id="manage-lists">Manage lists</button>
+    </div>
     <div class="filters" role="search">
       <div class="filter-row">
         <label class="search-field"><span class="sr-only">Search references</span><input id="query" type="search" placeholder="Search hooks, creators, patterns…" aria-label="Search references"></label>
@@ -181,6 +185,18 @@
   </section>
 </main>
 
+<dialog id="save-dialog" aria-labelledby="save-title"><button class="close" data-close="save-dialog" aria-label="Close saved lists">×</button>
+  <h2 id="save-title">Save reference</h2><p id="save-context" class="muted"></p>
+  <form id="save-reference-form"><div id="save-list-choices"></div><p class="small muted">Choose multiple lists, or save without a list.</p>
+  <div class="actions"><button class="btn primary" type="submit">Save reference</button><button class="btn ghost" type="button" id="unsave-reference">Remove from all saved</button></div></form>
+  <form id="quick-list-form"><label>New list name <input id="quick-list-name" maxlength="80" required></label><button class="btn ghost" type="submit">Create list</button></form>
+</dialog>
+<dialog id="lists-dialog" aria-labelledby="lists-title"><button class="close" data-close="lists-dialog" aria-label="Close list manager">×</button>
+  <h2 id="lists-title">Manage saved lists</h2><p class="muted">Deleting a list keeps its references in All saved.</p>
+  <form id="list-editor"><label>List <select id="edit-list"><option value="">New list</option></select></label>
+  <label>List name <input id="list-name" maxlength="80" required></label>
+  <div class="actions"><button class="btn primary" type="submit">Save list</button><button class="btn ghost" type="button" id="delete-list">Delete list</button></div></form>
+</dialog>
 <dialog id="detail-dialog" class="sheet-dialog" aria-label="Reference detail"><button class="close" data-close="detail-dialog" aria-label="Close reference detail">×</button><div id="detail-content"></div></dialog>
 
 <dialog id="adapt-dialog" aria-labelledby="adapt-title"><button class="close" data-close="adapt-dialog" aria-label="Close adaptation">×</button>
