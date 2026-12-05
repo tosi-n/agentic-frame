@@ -427,3 +427,19 @@ span.beat-time,.beat-time:disabled{color:var(--faint);border-color:var(--line-2)
 .embed-container.landscape-player { min-height: 200px; }
 .embed-container.landscape-player iframe { height: auto; min-height: 200px; aspect-ratio: 16 / 9; }
 .prose a { overflow-wrap: anywhere; }
+
+/* Growth: an editorial desk, sharing the Studio's existing palette. */
+.growth-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;border:1px solid var(--line);margin-bottom:24px;border-radius:12px;overflow:hidden}
+.growth-overview>div{padding:24px;background:var(--surface);display:flex;flex-direction:column;gap:8px}
+.growth-overview strong{font-size:32px;font-weight:500;font-variant-numeric:tabular-nums}
+.growth-overview span{font-size:12px;color:var(--muted)}
+.growth-stack{display:grid;gap:16px;margin-top:24px}
+.growth-card{min-width:0;display:grid;gap:14px}
+.growth-card h2{font-size:21px;line-height:1.35;margin:0;overflow-wrap:anywhere}
+.growth-card p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.growth-card-head{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.growth-card textarea{width:100%;line-height:1.65;resize:vertical}
+.growth-empty{padding:40px;max-width:850px}
+.growth-empty h2{margin-top:0}.growth-empty p{color:var(--muted);line-height:1.7}
+#growth-outcome-form{margin-top:24px}
+@media(max-width:820px){.growth-overview{grid-template-columns:repeat(2,minmax(0,1fr))}.growth-overview>div{padding:16px}.growth-empty{padding:24px}#growth-view .shelf{overflow-x:auto}.growth-card .actions{flex-wrap:wrap}}

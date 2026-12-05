@@ -59,3 +59,7 @@ Present a review card with playable previews or readable copy, intended accounts
 Record precise feedback (wrong audience, unsupported claim, visual mismatch, unclear proof, weak offer, duplicate) and revise the relevant part. Prioritize this small review queue over an unbounded volume of generic ideas. A pack requiring new capture is `needs_capture`, not ready to publish.
 
 When scheduling or publishing is authorized, use the connector's inspected contract and reconcile its result as described in the operating contract. Otherwise deliver the local pack and its explicit readiness state. Finish with what exists, what was verified, what was actually scheduled/published and the next unresolved dependency. Do not claim that a skill file is a running daily service.
+
+## Conversation-led growth
+
+For relevant participation alongside original content, read [growth workflow](references/growth-workflow.md). Use separately installed managed `social-engagement-intelligence` for evidenced conversation opportunities and sibling `brand-voice` for workspace-specific writing. Review posts, threads and replies before any separately authorized publication. Carry opportunity, draft and experiment IDs into owned results. This is available in the local Studio Growth workspace as well as through its chat bridge.

@@ -14,6 +14,7 @@
     <button data-view="search"><span class="step">02</span><span class="nav-label">Search</span><i class="dirty-dot" id="plan-dirty" title="Unsaved plan changes" hidden></i></button>
     <button data-view="library" class="active" aria-current="page"><span class="step">03</span><span class="nav-label">Discovery</span><b id="nav-count" aria-label="references">0</b></button>
     <button data-view="production"><span class="step">04</span><span class="nav-label">Production</span><b id="job-count" class="is-zero" aria-label="active jobs">0</b></button>
+    <button data-view="growth"><span class="step">05</span><span class="nav-label">Growth</span></button>
   </nav>
   <div class="rail-bottom">
     <div class="rail-label">Connections</div>
@@ -99,6 +100,51 @@
       <button id="clear-selection" class="btn ghost small">Clear</button>
       <button id="analyze-selected" class="btn ghost small">Analyze content</button>
       <button id="adapt-selected" class="btn primary small">Adapt for me</button>
+    </div>
+  </section>
+
+
+  <section id="growth-view" class="view" aria-labelledby="growth-title" hidden>
+    <div class="view-head compact"><div class="view-title"><span class="kicker">05 · Participate, publish, learn</span><h1 id="growth-title">Build an audience that matters.</h1><p class="sub">Your expertise. Relevant conversations. A voice people recognize.</p></div></div>
+    <div class="growth-overview" id="growth-overview"></div>
+    <div class="shelf" role="group" aria-label="Growth sections">
+      <button data-growth-tab="conversations" class="selected" aria-pressed="true">Conversations</button><button data-growth-tab="voice" aria-pressed="false">Voice</button><button data-growth-tab="review" aria-pressed="false">Review queue</button><button data-growth-tab="results" aria-pressed="false">Results</button>
+    </div>
+    <div id="growth-conversations" class="growth-pane">
+      <div class="plan-top"><button class="btn accent" id="growth-analyze">Find opportunities in my references</button><button class="btn ghost" data-view="search">Collect fresh references</button></div>
+      <p class="muted">Ranked for audience fit and a contribution you can support. Freshness refers to retrieval; popularity alone is not fit.</p>
+      <div id="growth-opportunities" class="growth-stack"></div>
+    </div>
+    <div id="growth-voice" class="growth-pane" hidden>
+      <form id="growth-voice-form" class="panel form-grid">
+        <div class="span-2"><h2>Your voice, in your words.</h2><p id="growth-voice-status" class="muted"></p></div>
+        <label class="span-2">Approved writing examples &amp; source labels<textarea name="examples" rows="6" placeholder="Paste your own approved writing. Include its source or a sample label."></textarea></label>
+        <label>Writing guidance<textarea name="guidance" rows="5" placeholder="Tone, rhythm, vocabulary, openings…"></textarea></label>
+        <label>Boundaries<textarea name="boundaries" rows="5" placeholder="Claims we can support; language or topics to avoid…"></textarea></label>
+        <label class="span-2">Feedback for the next revision<textarea name="feedback" rows="3" placeholder="Specific edits and preferences"></textarea></label>
+        <div class="span-2 actions"><button class="btn primary" type="submit">Save voice</button><button class="btn ghost" type="button" id="growth-learn">Suggest voice from saved examples</button><button class="btn accent" type="button" id="growth-approve-voice">Approve saved voice</button></div>
+      </form>
+    </div>
+    <div id="growth-review" class="growth-pane" hidden>
+      <div class="plan-top"><button class="btn accent" id="growth-draft">Draft posts &amp; replies</button><label>Show <select id="growth-review-filter"><option value="all">All drafts</option><option value="draft">Needs review</option><option value="approved">Approved</option><option value="dismissed">Dismissed</option></select></label></div>
+      <p class="muted">Review approves copy only. Copy it for manual posting or ask your agent to use a separately authorized connector.</p>
+      <div id="growth-drafts" class="growth-stack"></div>
+    </div>
+    <div id="growth-results" class="growth-pane" hidden>
+      <p class="notice">Owned observations, with their source and reporting window. Account-level changes do not establish which post caused them.</p>
+      <details class="panel"><summary>Add an owned result</summary>
+        <form id="growth-outcome-form" class="form-grid">
+          <label>Draft<select name="draft_id" id="growth-outcome-draft" required></select></label><label>Experiment ID<input name="experiment_id" required></label>
+          <label>Owned account<input name="account" required></label><label>Platform<input name="platform" required></label>
+          <label>Metric<input name="metric" required placeholder="Profile visits, follows, clicks…"></label><label>Definition<input name="definition" required placeholder="Exact scope and meaning"></label>
+          <label>Count / numerator<input name="value" type="number" min="0" step="any" required></label><label>Denominator (rates only)<input name="denominator" type="number" min="0" step="any"></label>
+          <label>Window start (ISO with timezone)<input name="window_start" required placeholder="2026-12-01T00:00:00Z"></label><label>Window end (ISO with timezone)<input name="window_end" required placeholder="2026-12-02T00:00:00Z"></label>
+          <label>Distribution<select name="distribution"><option>unknown</option><option>organic</option><option>paid</option></select></label><label>Attribution basis<select name="attribution"><option value="account_observation">Account observation</option><option value="platform_attributed">Platform attributed</option><option value="experiment">Experiment evidence</option></select></label>
+          <label class="span-2">Owned report URL<input name="source_url" type="url" required placeholder="https://..."></label><label class="span-2">Evidence references (one per line)<textarea name="evidence" required></textarea></label>
+          <div class="span-2"><button class="btn primary">Record observation</button></div>
+        </form>
+      </details>
+      <div id="growth-outcomes" class="growth-stack"></div>
     </div>
   </section>
 
