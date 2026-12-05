@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import content_analysis
+import growth
 import argparse
 import copy
 import importlib.util
@@ -51,6 +52,7 @@ class Studio:
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {
             'version': 1, 'brief': {}, 'plan': None, 'approval': None, 'posts': [], 'jobs': [], 'runs': [],
         }
+        self.state.setdefault('growth', growth.empty())
         self.state.setdefault('analyses', {})
         self.state.setdefault('watchlist', [])
         self.state.setdefault('saved_lists', [])
@@ -132,12 +134,15 @@ class Studio:
             external = action == 'handoff'
             if external:
                 action = data.get('kind')
-                if action not in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content'):
+                if action not in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content', 'growth_analyze', 'growth_draft', 'growth_voice_job'):
                     raise ValueError('Unsupported external job kind')
-            if action == 'brief':
+            if action in ('growth_voice', 'growth_review', 'growth_outcome'):
+                self.state['growth'] = growth.transition(self.state['growth'], action, data, self.lib.now())
+            elif action == 'brief':
                 if not isinstance(data.get('brief'), dict):
                     raise ValueError('Expected a brief object')
                 self.state['brief'] = data['brief']
+                self.state['growth'] = growth.invalidate(self.state['growth'])
                 self.state['approval'] = None
                 self.state['ad_approval'] = None
             elif action == 'ad_plan':
@@ -253,10 +258,13 @@ class Studio:
                         item['reference_ids'] = [pid for pid in item['reference_ids'] if pid != post['id']]
                         if item['id'] in membership: item['reference_ids'].append(post['id'])
                 post['saved'] = saved
-            elif action in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content'):
+            elif action in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content', 'growth_analyze', 'growth_draft', 'growth_voice_job'):
                 if not external and (not self.agent or not self.codex):
                     raise ValueError('Agent runner unavailable. Start with --enable-agent and a working Codex CLI.')
-                if action == 'analyze_content':
+                if action.startswith('growth_'):
+                    payload = {'brief': self.state['brief'], 'growth': copy.deepcopy(self.state['growth']),
+                               'posts': self.state['posts'], 'instructions': str(data.get('instructions', ''))[:10000], 'budget_usd': 0}
+                elif action == 'analyze_content':
                     selected = [p for p in self.state['posts'] + self.state['ads'] if p['id'] in data.get('ids', [])]
                     if not 1 <= len(selected) <= 10: raise ValueError('Select 1–10 references for content analysis')
                     payload = {'brief':self.state['brief'], 'posts':selected, 'instructions':str(data.get('instructions',''))[:10000],
@@ -278,7 +286,7 @@ class Studio:
                     if not data.get('instructions', '').strip():
                         raise ValueError('Describe the original content to create')
                     payload = {'brief': self.state['brief'], 'posts': selected, 'route': route,
-                               'instructions': data['instructions'], 'budget_usd': 0,
+                               'instructions': data['instructions'], 'budget_usd': 0, 'voice': copy.deepcopy(self.state['growth']['voice']),
                                'analyses':{p['id']:self.state['analyses'].get(p['id']) for p in selected}}
                 else:
                     payload = {'brief': self.state['brief'], 'plan': self.state['plan'],
@@ -339,6 +347,7 @@ Ad research skill: {self.ads_skill}/SKILL.md
 Daily content skill: {HERE.parent / 'SKILL.md'}
 Video analysis skill: {self.skill_path('video-audio-analysis') or 'not installed'}
 Local media preparation helper: {HERE / 'prepare_media.py'}
+Growth skills: {self.skill_path('social-engagement-intelligence')}, {self.skill_path('brand-voice')}
 Selected production skill: {self.skill_path(job['payload'].get('route', '')) or 'none'}
 Catalog-only bridge: python3 {HERE / 'bridge.py'} --runtime {self.root / '.runtime.json'} catalog ENDPOINT_ID
 Write deliverables only inside {folder}. Return ONLY a JSON object with status, summary and the fields
@@ -394,6 +403,11 @@ Search collection is executed separately by the server only after the human appr
             if job['kind'] in ('research', 'prepare', 'prepare_ads', 'analyze', 'analyze_content') and 'brief' in job['payload']:
                 if self.lib.digest(job['payload']['brief']) != self.lib.digest(self.state['brief']):
                     raise ValueError('Brief changed during this job. Result saved locally; review it before applying a new run.')
+            proposed_growth = None
+            if job['kind'].startswith('growth_') and result['status'] in ('complete', 'partial', 'no_data'):
+                if self.lib.digest(job['payload']['brief']) != self.lib.digest(self.state['brief']) or job['payload']['growth']['revision'] != self.state['growth']['revision']:
+                    raise ValueError('Growth context changed during this job. Review the local result before retrying.')
+                proposed_growth = growth.apply_agent(self.state['growth'], job['kind'], result, self.lib.now())
             # Validate the entire result before committing any part of it.
             artifacts = []
             for a in result.get('artifacts', []):
@@ -445,6 +459,7 @@ Search collection is executed separately by the server only after the human appr
                         raise ValueError('Analysis refers to unknown post')
             if result.get('brief') is not None:
                 self.state['brief'] = result['brief']
+                self.state['growth'] = growth.invalidate(self.state['growth'])
                 self.state['approval'] = None
                 self.state['ad_approval'] = None
             if result.get('ad_plan') is not None:
@@ -462,6 +477,7 @@ Search collection is executed separately by the server only after the human appr
                 self.state['ads'] = self.ads_lib.merge(self.state['ads'],ad_result['ads'])
                 self.lib.atomic(folder/'adradar-result.json',result['adradar_result'])
                 self.state['runs'].append({'id':job['id'],'kind':'ads','status':ad_result['status'],'ads':[a['id'] for a in ad_result['ads']], 'counts':ad_result['counts'],'gaps':ad_result['gaps'],'at':result['adradar_result'].get('retrieved_at')})
+            if proposed_growth is not None: self.state['growth'] = proposed_growth
             self.state['analyses'].update(analyses)
             self.update_job(job, status=result['status'], summary=str(result.get('summary', '')), artifacts=artifacts)
 

@@ -32,7 +32,7 @@ const savedLists = () => state?.saved_lists || [];
 const matchesSaved = p => p.saved && (!savedListId || savedLists().some(l => l.id === savedListId && l.reference_ids.includes(p.id)));
 const brokenThumbs = new Set(); // failed thumbnail URLs render the fallback on later re-renders instead of refetching
 const ACTIVE = ['queued', 'running'], ATTENTION = ['blocked', 'needs_input', 'interrupted', 'partial'], DONE = ['complete', 'no_data'];
-const anyDirty = () => briefDirty || planDirty || adPlanDirty;
+const anyDirty = () => briefDirty || planDirty || adPlanDirty || growthVoiceDirty || growthDraftEdits.size > 0 || growthOutcomeDirty;
 function toast(message, kind = '') {const t = $('#toast'); t.textContent = message; t.className = kind; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 6000);}
 function analysisFor(p) {return state.analyses?.[p.id];}
 function isWatched(p) {return (state.watchlist || []).some(w => w.platform === p.platform && w.creator === p.creator);}
@@ -62,6 +62,7 @@ function switchView(name) {
   if (name === 'brief' && !briefDirty) renderBrief();
   if (name === 'search') renderSearch();
   if (name === 'production') renderJobs();
+  if (name === 'growth') renderGrowth();
   window.scrollTo({top:0, behavior:'instant'});
   $('#main').focus({preventScroll:true});
 }
@@ -414,7 +415,7 @@ function openAdapt(ids, instructions = '') {
   $('#production-instructions').value = instructions; $('#adapt-dialog').showModal();
 }
 
-const JOB_LABEL = {research:'identity research', prepare:'organic search planning', prepare_ads:'advertiser scope research', analyze:'fit analysis'};
+const JOB_LABEL = {growth_analyze:'Conversation opportunities', growth_draft:'Growth drafts', growth_voice_job:'Voice proposal', research:'identity research', prepare:'organic search planning', prepare_ads:'advertiser scope research', analyze:'fit analysis'};
 async function startJob(kind, message) {
   if (activeJob()) {toast('Another job is active. Wait for it to finish before starting another.', 'error'); return false;}
   if (state.connections.agent) {if (await action(kind, {}, message)) {switchView('production'); return true;} return false;}
@@ -549,6 +550,7 @@ async function refresh() {
   const via = c.agent ? 'Starts one bounded local Codex worker job' : 'Local worker off: creates a handoff for the current Codex chat';
   ['#research-identity', '#prepare-plan', '#prepare-ad-plan', '#analyze'].forEach(q => $(q).title = via);
   syncFilters(); renderCards(); renderJobs();
+  if (view === 'growth') renderGrowth();
   if (view === 'search') renderSearch();
   if (view === 'brief' && !briefDirty) renderBrief();
 }
@@ -622,7 +624,7 @@ $('#analysis-form').onsubmit = async e => {
   else {$('#analysis-dialog').close(); switchView('production');}
 };
 $('#copy-analysis-handoff').onclick = async () => {try {await navigator.clipboard.writeText($('#analysis-handoff').textContent); toast('Handoff prompt copied');} catch {toast('Select and copy the visible prompt', 'error');}};
-$('#export').onclick = () => {const blob = new Blob([JSON.stringify({schema_version:1, brief:state.brief, plan:state.plan, posts:state.posts.map(({performance,...p}) => p), ads:state.ads.map(({performance,...a}) => a), ad_plan:state.ad_plan, analyses:state.analyses, watchlist:state.watchlist, saved_lists:state.saved_lists, library_meta:state.library_meta, runs:state.runs}, null, 2)], {type:'application/json'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'organic-research.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('Export downloaded. Import restores references and breakdowns; approvals are never exported.');};
+$('#export').onclick = () => {const blob = new Blob([JSON.stringify({schema_version:1, brief:state.brief, plan:state.plan, posts:state.posts.map(({performance,...p}) => p), ads:state.ads.map(({performance,...a}) => a), ad_plan:state.ad_plan, analyses:state.analyses, watchlist:state.watchlist, saved_lists:state.saved_lists, library_meta:state.library_meta, runs:state.runs, growth:state.growth}, null, 2)], {type:'application/json'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'organic-research.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('Export downloaded. Import restores references and breakdowns; approvals are never exported.');};
 $('#connection-help').onclick = showConnections;
 $('#organic-search-tab').onclick = () => searchPanel(false); $('#ad-search-tab').onclick = () => searchPanel(true);
 $('#ad-plan-form').onsubmit = async e => {e.preventDefault(); if (await action('ad_plan', {plan:readAdPlan()}, 'Ad scope saved; approval cleared')) {adPlanDirty = false; renderDirty(); renderSearch();}};
@@ -677,3 +679,52 @@ async function saveReference(saved) {
 }
 $('#save-reference-form').onsubmit = e => {e.preventDefault(); saveReference(true);};
 $('#unsave-reference').onclick = () => saveReference(false);
+
+// Growth data is shared with the agent bridge; unsaved text survives polling.
+let growthVoiceDirty = false, growthVoiceRevision, growthOutcomeDirty = false;
+const growthDraftEdits = new Map();
+function growthStatus(d) {return d.status === 'approved' && (!state.growth.voice.approved || d.voice_revision !== state.growth.voice.revision) ? 'draft' : d.status;}
+function growthTab(name) {
+  $$('.growth-pane').forEach(el => el.hidden = el.id !== 'growth-' + name);
+  $$('[data-growth-tab]').forEach(el => {const active = el.dataset.growthTab === name; el.classList.toggle('selected', active); el.setAttribute('aria-pressed', active);});
+}
+function renderGrowth() {
+  const g = state.growth;
+  $('#growth-overview').innerHTML = [['Conversations',g.opportunities.length],['Ready for review',g.drafts.filter(d => growthStatus(d)==='draft').length],['Approved copy',g.drafts.filter(d => growthStatus(d)==='approved').length],['Owned observations',g.outcomes.length]].map(([label,count]) => `<div><strong>${count}</strong><span>${label}</span></div>`).join('');
+  const priority = {high:0, medium:1, low:2};
+  $('#growth-opportunities').innerHTML = [...g.opportunities].sort((a,b)=>priority[a.priority]-priority[b.priority]).map(o => `<article class="panel growth-card"><div class="growth-card-head"><span class="badge accent">${escapeHTML(o.priority)} priority · inferred fit</span><a href="${escapeHTML(o.source_url)}" target="_blank" rel="noopener noreferrer" class="text-button">Open conversation ↗</a></div><h2>${escapeHTML(o.contribution)}</h2><p>${escapeHTML(o.context)}</p><p class="muted">${escapeHTML(o.rationale)}</p><details><summary>Source evidence · retrieved ${escapeHTML(date(o.observed_at))}</summary><p>${escapeHTML(o.evidence.join('\n'))}</p></details><button class="btn ghost small" data-growth-reply="${escapeHTML(o.id)}">Draft a contribution</button></article>`).join('') || '<div class="panel growth-empty"><h2>Find where you can be useful.</h2><p>Collect relevant references in Search, then analyze their conversation context. No opportunities are invented to fill this view.</p></div>';
+  if (!growthVoiceDirty) {
+    for (const k of ['guidance','boundaries','examples','feedback']) $('#growth-voice-form').elements[k].value=g.voice[k];
+    growthVoiceRevision=g.revision;
+  }
+  $('#growth-voice-status').textContent = growthVoiceDirty ? 'Unsaved voice edits — polling keeps your text.' : `Revision ${g.voice.revision} · ${g.voice.approved ? 'Approved' : 'Needs review'}`;
+  $('#growth-approve-voice').disabled=growthVoiceDirty || g.voice.approved;
+  $('#growth-learn').disabled=growthVoiceDirty;
+  const filter=$('#growth-review-filter').value;
+  $('#growth-drafts').innerHTML = g.drafts.filter(d => filter==='all' || growthStatus(d)===filter).map(d => {
+    const source=g.opportunities.find(o=>o.id===d.opportunity_id), edited=growthDraftEdits.get(d.id);
+    return `<article class="panel growth-card"><div class="growth-card-head"><span class="kicker">${escapeHTML(d.platform)} · ${escapeHTML(d.kind)}</span><span class="badge">${escapeHTML(growthStatus(d))}${d.voice_revision!==g.voice.revision?' · voice changed':''}</span></div><p class="muted">${escapeHTML(d.hypothesis)}</p><label>Draft copy<textarea rows="6" data-growth-edit="${escapeHTML(d.id)}">${escapeHTML(edited?.text ?? d.text)}</textarea></label><div class="actions"><button class="btn primary small" data-growth-save="${escapeHTML(d.id)}">Save revision</button><button class="btn accent small" data-growth-approve="${escapeHTML(d.id)}" ${edited || !g.voice.approved || d.voice_revision!==g.voice.revision ? 'disabled':''}>Approve saved copy</button><button class="btn ghost small" data-growth-copy="${escapeHTML(d.id)}">Copy saved draft</button><button class="text-button" data-growth-dismiss="${escapeHTML(d.id)}">Dismiss</button>${source?`<a class="text-button" href="${escapeHTML(source.source_url)}" target="_blank" rel="noopener noreferrer">Source ↗</a>`:''}</div><details><summary>Evidence · voice revision ${d.voice_revision}</summary><p>${escapeHTML(d.evidence.join('\n'))}</p></details></article>`;
+  }).join('') || '<div class="panel growth-empty"><h2>Make your contribution specific.</h2><p>Save your voice and draft original posts or contextual replies. Every generated draft starts unapproved.</p></div>';
+  const select=$('#growth-outcome-draft'), previous=select.value;
+  select.innerHTML='<option value="">Choose a draft</option>'+g.drafts.map(d=>`<option value="${escapeHTML(d.id)}">${escapeHTML(d.platform+' · '+d.text.slice(0,75))}</option>`).join('');select.value=previous;
+  $('#growth-outcomes').innerHTML = [...g.outcomes].reverse().map(o=>`<article class="panel growth-card"><div class="growth-card-head"><h2>${escapeHTML(o.metric)} · ${o.denominator===null?fmt(o.value):`${(o.value/o.denominator*100).toFixed(2)}% (${o.value}/${o.denominator})`}</h2><span class="badge">${escapeHTML(o.distribution)}</span></div><p>${escapeHTML(o.account)} · ${escapeHTML(o.platform)} · ${escapeHTML(o.definition)}</p><p class="muted">${escapeHTML(o.window_start)} → ${escapeHTML(o.window_end)}<br>${escapeHTML(o.attribution)} · Experiment ${escapeHTML(o.experiment_id)}</p><a class="text-button" href="${escapeHTML(o.source_url)}" target="_blank" rel="noopener noreferrer">Owned report ↗</a><details><summary>Evidence and lineage</summary><p>${escapeHTML(o.evidence.join('\n'))}</p><p>Draft ${escapeHTML(o.draft_id)}</p></details></article>`).join('') || '<div class="panel growth-empty"><h2>Measure what actually happened.</h2><p>Add an owned report after publishing. Counts stay separate from rates; unavailable data stays unknown. Nothing here implies a live analytics connection.</p></div>';
+}
+$('#growth-voice-form').oninput=()=>{if (!growthVoiceDirty) growthVoiceRevision=state.growth.revision;growthVoiceDirty=true;$('#growth-voice-status').textContent='Unsaved voice edits';$('#growth-approve-voice').disabled=true;$('#growth-learn').disabled=true;};
+$('#growth-voice-form').onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));if(await action('growth_voice',{...data,revision:growthVoiceRevision},'Voice saved; review required')){growthVoiceDirty=false;renderGrowth();}};
+$('#growth-approve-voice').onclick=async()=>{await action('growth_voice',{revision:state.growth.revision,approve:true},'Voice approved');};
+$('#growth-learn').onclick=()=>startJob('growth_voice_job','Voice proposal started');
+$('#growth-analyze').onclick=()=>startJob('growth_analyze','Conversation analysis started');
+$('#growth-draft').onclick=()=>startJob('growth_draft','Drafting started');
+$('#growth-review-filter').onchange=renderGrowth;
+$('#growth-outcome-form').oninput=()=>{growthOutcomeDirty=true;};
+$('#growth-outcome-form').onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));data.value=Number(data.value);data.denominator=data.denominator===''?null:Number(data.denominator);data.evidence=data.evidence.split('\n').map(s=>s.trim()).filter(Boolean);if(await action('growth_outcome',{...data,revision:state.growth.revision},'Owned observation recorded')){e.target.reset();growthOutcomeDirty=false;}};
+document.addEventListener('input',e=>{const id=e.target.dataset.growthEdit;if(id){const prior=growthDraftEdits.get(id);growthDraftEdits.set(id,{text:e.target.value,revision:prior?.revision??state.growth.revision});e.target.closest('article').querySelector('[data-growth-approve]').disabled=true;}});
+document.addEventListener('click',async e=>{
+  const el=e.target.closest('[data-growth-tab],[data-growth-save],[data-growth-approve],[data-growth-dismiss],[data-growth-copy],[data-growth-reply]');if(!el)return;
+  if(el.dataset.growthTab){growthTab(el.dataset.growthTab);return;}
+  const id=el.dataset.growthSave||el.dataset.growthApprove||el.dataset.growthDismiss||el.dataset.growthCopy;
+  if(el.dataset.growthSave){const draft=state.growth.drafts.find(d=>d.id===id),edit=growthDraftEdits.get(id);if(await action('growth_review',{revision:edit?.revision??state.growth.revision,id,text:edit?.text??draft.text},'Draft saved; approval cleared')){growthDraftEdits.delete(id);renderGrowth();}}
+  if(el.dataset.growthApprove||el.dataset.growthDismiss){if(growthDraftEdits.has(id)){toast('Save your draft edits first','error');return;}await action('growth_review',{revision:state.growth.revision,id,status:el.dataset.growthApprove?'approved':'dismissed'},'Review updated');}
+  if(el.dataset.growthCopy){try{await navigator.clipboard.writeText(state.growth.drafts.find(d=>d.id===id).text);toast('Saved draft copied — nothing published');}catch{toast('Select and copy the draft text','error');}}
+  if(el.dataset.growthReply){if(activeJob())return toast('Another job is active','error');const kind='growth_draft',body={instructions:`Draft a useful reply only for opportunity ID ${el.dataset.growthReply}.`};const job=await action(state.connections.agent?kind:'handoff',{...body,kind},'Draft requested');if(!job)return;if(state.connections.agent)switchView('production');else{$('#handoff-context').textContent='Complete this draft in your current Codex chat.';$('#handoff-text').textContent=handoffText(job,kind);$('#handoff-dialog').showModal();}}
+});

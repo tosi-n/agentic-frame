@@ -144,3 +144,7 @@ agentic-frame/
 
 Each skill owns its own `pyproject.toml`. There is intentionally no repo-root
 `uv sync` entrypoint.
+
+### Organic growth workflow
+
+`daily-content` includes a Growth workspace for conversation opportunities, versioned voice, reviewed posts/threads/replies and evidence-backed owned outcomes. `brand-voice` learns from approved workspace samples. Pair with `social-engagement-intelligence`, `experiment-feedback` and `analytics-dashboard` from managed-skills. The UI and chat bridge share durable state; copy approval does not publish. See [growth workflow](skills/daily-content/references/growth-workflow.md).
