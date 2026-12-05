@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import content_analysis
 import growth
+from connections import configure_treg
 import argparse
 import copy
 import importlib.util
@@ -52,6 +53,7 @@ class Studio:
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {
             'version': 1, 'brief': {}, 'plan': None, 'approval': None, 'posts': [], 'jobs': [], 'runs': [],
         }
+        self.state.setdefault('collection_evidence', [])
         self.state.setdefault('growth', growth.empty())
         self.state.setdefault('analyses', {})
         self.state.setdefault('watchlist', [])
@@ -114,7 +116,7 @@ class Studio:
         return data
 
     def skill_path(self, name):
-        for root in (HERE.parents[1], Path.home() / '.agents/skills', Path.home() / '.codex/skills'):
+        for root in (HERE.parents[1], Path(self.research).parent, Path.home() / '.agents/skills', Path.home() / '.codex/skills'):
             path = root / name / 'SKILL.md'
             if path.is_file():
                 return str(path)
@@ -263,7 +265,7 @@ class Studio:
                     raise ValueError('Agent runner unavailable. Start with --enable-agent and a working Codex CLI.')
                 if action.startswith('growth_'):
                     payload = {'brief': self.state['brief'], 'growth': copy.deepcopy(self.state['growth']),
-                               'posts': self.state['posts'], 'instructions': str(data.get('instructions', ''))[:10000], 'budget_usd': 0}
+                               'posts': self.state['posts'], 'collection_evidence': self.state['collection_evidence'], 'instructions': str(data.get('instructions', ''))[:10000], 'budget_usd': 0}
                 elif action == 'analyze_content':
                     selected = [p for p in self.state['posts'] + self.state['ads'] if p['id'] in data.get('ids', [])]
                     if not 1 <= len(selected) <= 10: raise ValueError('Select 1–10 references for content analysis')
@@ -330,8 +332,9 @@ class Studio:
             result = self.lib.collect_plan(job['payload']['plan'], self.root / 'jobs' / job['id'])
             with self.lock:
                 self.state['posts'] = self.lib.merge_posts(self.state['posts'], result['posts'])
+                self.state['collection_evidence'].extend(result.get('collection_evidence', []))
                 self.state['runs'].append(dict(result, posts=[p['id'] for p in result['posts']], id=job['id'], at=self.lib.now()))
-                self.update_job(job, status=result['status'], summary=f"{len(result['posts'])} posts collected. " + '; '.join(result['gaps']))
+                self.update_job(job, status=result['status'], summary=f"{len(result['posts'])} posts and {len(result.get('collection_evidence', []))} raw evidence batches collected. " + '; '.join(result['gaps']))
         except Exception as exc:
             self.update_job(job, status='blocked', summary=str(exc))
 
@@ -349,6 +352,7 @@ Video analysis skill: {self.skill_path('video-audio-analysis') or 'not installed
 Local media preparation helper: {HERE / 'prepare_media.py'}
 Growth skills: {self.skill_path('social-engagement-intelligence')}, {self.skill_path('brand-voice')}
 Selected production skill: {self.skill_path(job['payload'].get('route', '')) or 'none'}
+Catalog search bridge: python3 {HERE / 'bridge.py'} --runtime {self.root / '.runtime.json'} catalog-search 'JOB TO DO'
 Catalog-only bridge: python3 {HERE / 'bridge.py'} --runtime {self.root / '.runtime.json'} catalog ENDPOINT_ID
 Write deliverables only inside {folder}. Return ONLY a JSON object with status, summary and the fields
 specified by the contract. The server validates it. Do not edit studio.json or approval state.
@@ -525,12 +529,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(403, {'error': 'Session token required'})
                 if path == '/api/state':
                     return self.send(200, self.app.public())
+                if path == '/api/catalog_search':
+                    query = parse_qs(urlsplit(self.path).query).get('q', [''])[0]
+                    if not 1 <= len(query.strip()) <= 300: raise ValueError('Use a bounded catalog query')
+                    result, _ = self.app.lib.treg('/catalog/search', {'q':query, 'limit':15})
+                    return self.send(200, result)
                 if path == '/api/catalog':
                     endpoint = parse_qs(urlsplit(self.path).query).get('endpoint', [''])[0]
                     if not re.fullmatch(r'[a-zA-Z0-9_.-]+', endpoint):
                         raise ValueError('Invalid catalog endpoint ID')
-                    result, _ = self.app.lib.treg('/catalog/endpoints/' + endpoint + '/access', {})
-                    return self.send(200, result)
+                    result, _ = self.app.lib.treg('/catalog/endpoints/' + endpoint, {})
+                    access, _ = self.app.lib.treg('/catalog/endpoints/' + endpoint + '/access', {})
+                    return self.send(200, dict(result, access=access))
                 return self.send(404, {'error': 'Not found'})
             if path.startswith('/artifacts/'):
                 relative = path.removeprefix('/artifacts/')
@@ -600,7 +610,10 @@ def main():
     parser.add_argument('--port', type=int, default=4318)
     parser.add_argument('--enable-agent', action='store_true', help='Enable explicit user-triggered Codex jobs')
     parser.add_argument('--codex', default='codex')
+    parser.add_argument('--treg-token-file', help='Explicit private token file (plain token or JSON token field)')
+    parser.add_argument('--connections-file', help='Shared connection config; default ~/.config/content-studio/connections.json')
     args = parser.parse_args()
+    connection_source = configure_treg(args.treg_token_file, args.connections_file)
     # One process per data directory: preserve reservations and prevent stale competing state writers.
     import fcntl
     root = Path(args.data).expanduser().resolve()
@@ -613,6 +626,7 @@ def main():
     runtime = root / '.runtime.json'
     app.lib.atomic(runtime, {'url': f'http://127.0.0.1:{server.server_port}', 'token': app.token})
     runtime.chmod(0o600)
+    print(f'Treg connection: {connection_source}', flush=True)
     print(f'Content Studio: http://127.0.0.1:{server.server_port}', flush=True)
     print(f'Data: {root}', flush=True)
     try:

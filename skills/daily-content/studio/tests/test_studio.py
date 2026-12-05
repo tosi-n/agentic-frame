@@ -235,6 +235,22 @@ class HTTPTests(unittest.TestCase):
         return urlopen(Request(self.base+path,data=json.dumps(body).encode() if body is not None else None,
                               headers=headers or {}),timeout=3)
 
+    def test_catalog_bridge_exposes_schema_and_search_without_provider_calls(self):
+        headers={'X-Studio-Token':self.app.token}
+        def catalog(path,query):
+            self.assertTrue(path.startswith('/catalog/'))
+            if path.endswith('/access'):return {'tier':'routed'},{}
+            if path == '/catalog/search':return {'results':[{'id':'treg.x.user.posts'}]},{}
+            return {'endpoint':{'id':'treg.x.user.posts','input':{'body':{'username':{'type':'string'}}}}},{}
+        with patch.object(self.app.lib,'treg',side_effect=catalog) as mocked:
+            with self.assertRaises(HTTPError) as e:self.request('/api/catalog?endpoint=treg.x.user.posts')
+            self.assertEqual(e.exception.code,403);mocked.assert_not_called()
+            with self.request('/api/catalog?endpoint=treg.x.user.posts',headers=headers) as r:data=json.load(r)
+            self.assertIn('input',data['endpoint']);self.assertEqual(data['access']['tier'],'routed')
+            with self.request('/api/catalog_search?q=X+recent+posts',headers=headers) as r:self.assertTrue(json.load(r)['results'])
+            with self.assertRaises(HTTPError):self.request('/api/catalog_search?q=',headers=headers)
+            self.assertEqual(mocked.call_count,3)
+
     def test_session_protected_mutation(self):
         with self.assertRaises(HTTPError) as e:self.request('/api/brief',{'brief':{}},{'Content-Type':'application/json'})
         self.assertEqual(e.exception.code,403)
