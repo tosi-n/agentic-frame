@@ -14,3 +14,9 @@ Deliver an editable profile with `guidance`, `boundaries`, `examples` (approved 
 For Content Studio use the versioned voice record and `growth_voice` job contract in the installed daily-content studio. Agent output is a proposal; only the user can approve the profile. Updating it invalidates approval, and drafts carry the voice revision used to create them. Do not silently rewrite approved drafts or claim a sample proves identity ownership.
 
 Apply the approved profile consistently across original posts, replies, threads, video scripts and captions while adapting length and structure to each channel. If no profile is approved, produce clearly marked drafts using explicit user instructions and request review. Approval of voice or copy does not authorize publication.
+
+## Treg-first acquisition
+
+For any live social profile, writing sample, post search or conversation context, read the installed Treg skill first. Check the actual host connection, discover the relevant capability, inspect its current schema/price, then prepare the bounded approved collection. Do not replace this with browser search merely because a logged-in browser is available or collection costs money. When budget is missing, prepare the concrete plan for approval; keep useful analysis separate from collection.
+
+Use supplied exports without new calls when sufficient. Browser inspection is a fallback for a documented capability/access failure or a specific missing context field, or when the user explicitly chooses it. Record the attempted capability, gap, fallback reason and source provenance. Do not claim Treg was unavailable because a Studio server lacks a token while the CLI is authenticated: distinguish those connections and fix the selected server configuration.

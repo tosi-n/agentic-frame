@@ -8,7 +8,7 @@ from urllib.request import Request, urlopen
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--runtime', required=True)
-parser.add_argument('action', choices=['catalog', 'state', 'send'])
+parser.add_argument('action', choices=['catalog', 'catalog-search', 'state', 'send'])
 parser.add_argument('target', nargs='?')
 parser.add_argument('--file', help='JSON action payload; omit for an empty object')
 args = parser.parse_args()
@@ -18,7 +18,10 @@ if urlsplit(url).hostname != '127.0.0.1' or urlsplit(url).scheme != 'http':
     raise SystemExit('Local runtime required')
 headers = {'X-Studio-Token': runtime['token']}
 data = None
-if args.action == 'catalog':
+if args.action == 'catalog-search':
+    if not args.target: parser.error('catalog-search needs a job description')
+    path = '/api/catalog_search?' + urlencode({'q': args.target})
+elif args.action == 'catalog':
     if not args.target:
         parser.error('catalog needs an endpoint ID')
     path = '/api/catalog?' + urlencode({'endpoint': args.target})
