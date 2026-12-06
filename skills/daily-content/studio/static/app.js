@@ -27,25 +27,26 @@ const previewNote = p => p.media?.length ? `Loads supplied media from ${new URL(
 const tone = id => [...String(id)].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % 6;
 const initial = name => (String(name || '?').replace(/^@/, '')[0] || '?').toUpperCase();
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+let activeBrand = localStorage.getItem('content-studio-brand') || '', brandEpoch=0;
 let savedListId = '', savingReferenceId;
 const savedLists = () => state?.saved_lists || [];
 const matchesSaved = p => p.saved && (!savedListId || savedLists().some(l => l.id === savedListId && l.reference_ids.includes(p.id)));
 const brokenThumbs = new Set(); // failed thumbnail URLs render the fallback on later re-renders instead of refetching
 const ACTIVE = ['queued', 'running'], ATTENTION = ['blocked', 'needs_input', 'interrupted', 'partial'], DONE = ['complete', 'no_data'];
-const anyDirty = () => briefDirty || planDirty || adPlanDirty || growthVoiceDirty || growthDraftEdits.size > 0 || growthOutcomeDirty;
+const anyDirty = () => briefDirty || planDirty || adPlanDirty || growthVoiceDirty || growthDraftEdits.size > 0 || growthOutcomeDirty || contentDirty || policyDirty || draftContextDirty;
 function toast(message, kind = '') {const t = $('#toast'); t.textContent = message; t.className = kind; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 6000);}
 function analysisFor(p) {return state.analyses?.[p.id];}
 function isWatched(p) {return (state.watchlist || []).some(w => w.platform === p.platform && w.creator === p.creator);}
 function briefValue(key) {const v = state.brief[key]; return typeof v === 'object' && v !== null && !Array.isArray(v) ? v.value || '' : v || '';}
 
 // ── API (session token, offline banner, one retry after a server restart) ──
-async function session() {token = (await (await fetch('/api/session')).json()).token;}
-async function api(name, body, retried = false) {
+async function session() {const s=await (await fetch('/api/session')).json();token=s.token;if(!(s.brand_ids||['default']).includes(activeBrand)){activeBrand=s.brand_ids?.[0]||'default';brandEpoch++;}}
+async function api(name, body, retried = false, requestBrand = activeBrand) {
   let response;
   try {
-    response = await fetch('/api/' + name, {method:body === undefined ? 'GET' : 'POST', headers:{'X-Studio-Token':token, ...(body === undefined ? {} : {'Content-Type':'application/json'})}, ...(body === undefined ? {} : {body:JSON.stringify(body)})});
+    response = await fetch('/api/' + name, {method:body === undefined ? 'GET' : 'POST', headers:{'X-Studio-Token':token, ...(requestBrand ? {'X-Studio-Brand':requestBrand} : {}), ...(body === undefined ? {} : {'Content-Type':'application/json'})}, ...(body === undefined ? {} : {body:JSON.stringify(body)})});
   } catch {setOffline('The local studio server is not responding. Your unsaved form text is kept; reconnecting…'); throw new Error('Studio server unreachable');}
-  if (response.status === 403 && !retried) {try {await session(); return api(name, body, true);} catch {/* fall through */}}
+  if (response.status === 403 && !retried) {try {await session(); return api(name, body, true, requestBrand);} catch {/* fall through */}}
   const result = await response.json().catch(() => ({}));
   setOffline('');
   if (!response.ok) throw new Error(result.error || 'Request failed');
@@ -57,6 +58,7 @@ async function action(name, body = {}, message = 'Saved') {try {const result = a
 // ── Navigation & dirty-form guard ────────────────────────────────────────────
 function switchView(name) {
   view = name;
+  if(state) renderBrands();
   $$('.view').forEach(el => el.hidden = el.id !== name + '-view');
   $$('nav button').forEach(el => {const on = el.dataset.view === name; el.classList.toggle('active', on); on ? el.setAttribute('aria-current', 'page') : el.removeAttribute('aria-current');});
   if (name === 'brief' && !briefDirty) renderBrief();
@@ -386,6 +388,7 @@ function closeDetail() {$('#detail-dialog').close();}
 
 // ── Analysis & adaptation dialogs ────────────────────────────────────────────
 function handoffText(job, kind) {
+  if(kind.startsWith('growth_')) return `$daily-content\nComplete ${kind} handoff ${job.id}. Read ${job.directory}/input.json and prompt.txt. Complete through bridge.py --runtime ${job.directory.split('/jobs/')[0]}/.runtime.json send complete. Preserve brand context; no publishing or new paid collection.`;
   return kind === 'produce'
     ? `$daily-content\nComplete the Content Studio produce handoff ${job.id} with the selected installed production skill. Read ${job.directory}/input.json and prompt.txt. Use the running studio bridge at ${state.workspace}/.runtime.json to complete the job with checked artifacts inside the job folder. Missing capture or paid generation is needs_input with exact requirements; do not leave the job running. No paid generation or publishing is approved by this handoff.`
     : `$daily-content\n$video-audio-analysis\nComplete the Content Studio analyze_content handoff ${job.id}. Read ${job.directory}/input.json and prompt.txt. Use the running studio bridge at ${state.workspace}/.runtime.json to complete the job with evidence-backed analyses. Do not leave the job running if access is missing; return needs_input with exact requirements. No paid inference is approved by this handoff.`;
@@ -415,11 +418,11 @@ function openAdapt(ids, instructions = '') {
   $('#production-instructions').value = instructions; $('#adapt-dialog').showModal();
 }
 
-const JOB_LABEL = {growth_analyze:'Conversation opportunities', growth_draft:'Growth drafts', growth_voice_job:'Voice proposal', research:'identity research', prepare:'organic search planning', prepare_ads:'advertiser scope research', analyze:'fit analysis'};
-async function startJob(kind, message) {
+const JOB_LABEL = {growth_content_job:'Practical content briefs', growth_profile_job:'Profile conversion review', growth_analyze:'Conversation opportunities', growth_draft:'Growth drafts', growth_voice_job:'Voice proposal', research:'identity research', prepare:'organic search planning', prepare_ads:'advertiser scope research', analyze:'fit analysis'};
+async function startJob(kind, message, body = {}) {
   if (activeJob()) {toast('Another job is active. Wait for it to finish before starting another.', 'error'); return false;}
-  if (state.connections.agent) {if (await action(kind, {}, message)) {switchView('production'); return true;} return false;}
-  const job = await action('handoff', {kind}, `Handoff created for ${JOB_LABEL[kind]}`);
+  if (state.connections.agent) {if (await action(kind, body, message)) {switchView('production'); return true;} return false;}
+  const job = await action('handoff', {...body,kind}, `Handoff created for ${JOB_LABEL[kind]}`);
   if (!job) return false;
   $('#handoff-context').textContent = `The local Codex worker is not enabled, so this ${JOB_LABEL[kind]} job was assigned to the current Codex chat. Paste the prompt there; the studio shows the result when the chat completes it.`;
   $('#handoff-text').textContent = `$daily-content\nComplete the Content Studio ${kind} handoff ${job.id}. Read ${job.directory}/input.json and prompt.txt and follow the job contract. Complete it through the running studio bridge at ${state.workspace}/.runtime.json (bridge.py send complete). Missing access is blocked or needs_input with exact requirements; do not leave the job running. No paid calls, publishing or account changes are approved by this handoff.`;
@@ -539,9 +542,11 @@ function renderJobs() {
 
 // ── Refresh & connections ────────────────────────────────────────────────────
 async function refresh() {
+  const epoch=brandEpoch;
   const next = await api('state'), json = JSON.stringify(next);
+  if(epoch!==brandEpoch)return;
   if (json === lastStateJSON) return;
-  lastStateJSON = json; state = next;
+  lastStateJSON = json; state = next; renderBrands();
   document.body.classList.remove('is-loading'); $('#loading').hidden = true;
   $('#workspace-name').textContent = briefValue('name') || 'Untitled workspace';
   const c = state.connections;
@@ -624,7 +629,7 @@ $('#analysis-form').onsubmit = async e => {
   else {$('#analysis-dialog').close(); switchView('production');}
 };
 $('#copy-analysis-handoff').onclick = async () => {try {await navigator.clipboard.writeText($('#analysis-handoff').textContent); toast('Handoff prompt copied');} catch {toast('Select and copy the visible prompt', 'error');}};
-$('#export').onclick = () => {const blob = new Blob([JSON.stringify({schema_version:1, brief:state.brief, plan:state.plan, posts:state.posts.map(({performance,...p}) => p), ads:state.ads.map(({performance,...a}) => a), ad_plan:state.ad_plan, analyses:state.analyses, watchlist:state.watchlist, saved_lists:state.saved_lists, library_meta:state.library_meta, runs:state.runs, growth:state.growth, collection_evidence:state.collection_evidence}, null, 2)], {type:'application/json'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'organic-research.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('Export downloaded. Import restores references and breakdowns; approvals are never exported.');};
+$('#export').onclick = () => {const blob = new Blob([JSON.stringify({schema_version:1, brand_id:state.active_brand_id, accounts:state.accounts, discovery_policy:state.discovery_policy, brief:state.brief, plan:state.plan, posts:state.posts.map(({performance,...p}) => p), ads:state.ads.map(({performance,...a}) => a), ad_plan:state.ad_plan, analyses:state.analyses, watchlist:state.watchlist, saved_lists:state.saved_lists, library_meta:state.library_meta, runs:state.runs, growth:state.growth, collection_evidence:state.collection_evidence}, null, 2)], {type:'application/json'}); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'organic-research.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); toast('Export downloaded. Import restores references and breakdowns; approvals are never exported.');};
 $('#connection-help').onclick = showConnections;
 $('#organic-search-tab').onclick = () => searchPanel(false); $('#ad-search-tab').onclick = () => searchPanel(true);
 $('#ad-plan-form').onsubmit = async e => {e.preventDefault(); if (await action('ad_plan', {plan:readAdPlan()}, 'Ad scope saved; approval cleared')) {adPlanDirty = false; renderDirty(); renderSearch();}};
@@ -689,7 +694,7 @@ function growthTab(name) {
   $$('[data-growth-tab]').forEach(el => {const active = el.dataset.growthTab === name; el.classList.toggle('selected', active); el.setAttribute('aria-pressed', active);});
 }
 function renderGrowth() {
-  const g = state.growth;
+  const g = state.growth; renderContent();
   $('#growth-collection-status').textContent = `${state.connections.treg ? 'Treg configured' : 'Treg not configured — open Connection details'} · ${(state.collection_evidence || []).length} collected evidence batches. Use Search for approved profile samples and conversation context; analysis never substitutes browser scraping.`;
   $('#growth-overview').innerHTML = [['Conversations',g.opportunities.length],['Ready for review',g.drafts.filter(d => growthStatus(d)==='draft').length],['Approved copy',g.drafts.filter(d => growthStatus(d)==='approved').length],['Owned observations',g.outcomes.length]].map(([label,count]) => `<div><strong>${count}</strong><span>${label}</span></div>`).join('');
   const priority = {high:0, medium:1, low:2};
@@ -704,7 +709,7 @@ function renderGrowth() {
   const filter=$('#growth-review-filter').value;
   $('#growth-drafts').innerHTML = g.drafts.filter(d => filter==='all' || growthStatus(d)===filter).map(d => {
     const source=g.opportunities.find(o=>o.id===d.opportunity_id), edited=growthDraftEdits.get(d.id);
-    return `<article class="panel growth-card"><div class="growth-card-head"><span class="kicker">${escapeHTML(d.platform)} · ${escapeHTML(d.kind)}</span><span class="badge">${escapeHTML(growthStatus(d))}${d.voice_revision!==g.voice.revision?' · voice changed':''}</span></div><p class="muted">${escapeHTML(d.hypothesis)}</p><label>Draft copy<textarea rows="6" data-growth-edit="${escapeHTML(d.id)}">${escapeHTML(edited?.text ?? d.text)}</textarea></label><div class="actions"><button class="btn primary small" data-growth-save="${escapeHTML(d.id)}">Save revision</button><button class="btn accent small" data-growth-approve="${escapeHTML(d.id)}" ${edited || !g.voice.approved || d.voice_revision!==g.voice.revision ? 'disabled':''}>Approve saved copy</button><button class="btn ghost small" data-growth-copy="${escapeHTML(d.id)}">Copy saved draft</button><button class="text-button" data-growth-dismiss="${escapeHTML(d.id)}">Dismiss</button>${source?`<a class="text-button" href="${escapeHTML(source.source_url)}" target="_blank" rel="noopener noreferrer">Source ↗</a>`:''}</div><details><summary>Evidence · voice revision ${d.voice_revision}</summary><p>${escapeHTML(d.evidence.join('\n'))}</p></details></article>`;
+    return `<article class="panel growth-card"><div class="growth-card-head"><span class="kicker">${escapeHTML(d.platform)} · ${escapeHTML(d.kind)}</span><span class="badge">${escapeHTML(growthStatus(d))}${d.voice_revision!==g.voice.revision?' · voice changed':''}</span></div><p class="muted">${escapeHTML(d.hypothesis)}</p>${draftBriefHTML(d)}<label>Draft copy<textarea rows="6" data-growth-edit="${escapeHTML(d.id)}">${escapeHTML(edited?.text ?? d.text)}</textarea></label><div class="actions"><button class="btn primary small" data-growth-save="${escapeHTML(d.id)}">Save revision</button><button class="btn accent small" data-growth-approve="${escapeHTML(d.id)}" ${edited || !g.voice.approved || d.voice_revision!==g.voice.revision ? 'disabled':''}>Approve saved copy</button><button class="btn ghost small" data-brand-adapt="${escapeHTML(d.id)}">Adapt for another brand</button><button class="btn ghost small" data-growth-copy="${escapeHTML(d.id)}">Copy saved draft</button><button class="text-button" data-growth-dismiss="${escapeHTML(d.id)}">Dismiss</button>${source?`<a class="text-button" href="${escapeHTML(source.source_url)}" target="_blank" rel="noopener noreferrer">Source ↗</a>`:''}</div><details><summary>Evidence · voice revision ${d.voice_revision}</summary><p>${escapeHTML(d.evidence.join('\n'))}</p></details></article>`;
   }).join('') || '<div class="panel growth-empty"><h2>Make your contribution specific.</h2><p>Save your voice and draft original posts or contextual replies. Every generated draft starts unapproved.</p></div>';
   const select=$('#growth-outcome-draft'), previous=select.value;
   select.innerHTML='<option value="">Choose a draft</option>'+g.drafts.map(d=>`<option value="${escapeHTML(d.id)}">${escapeHTML(d.platform+' · '+d.text.slice(0,75))}</option>`).join('');select.value=previous;
@@ -715,7 +720,7 @@ $('#growth-voice-form').onsubmit=async e=>{e.preventDefault();const data=Object.
 $('#growth-approve-voice').onclick=async()=>{await action('growth_voice',{revision:state.growth.revision,approve:true},'Voice approved');};
 $('#growth-learn').onclick=()=>startJob('growth_voice_job','Voice proposal started');
 $('#growth-analyze').onclick=()=>startJob('growth_analyze','Conversation analysis started');
-$('#growth-draft').onclick=()=>startJob('growth_draft','Drafting started');
+$('#growth-draft').onclick=()=>{const data=Object.fromEntries(new FormData($('#draft-context')));startJob('growth_draft','Drafting started',data).then(ok=>{if(ok)draftContextDirty=false;});};
 $('#growth-review-filter').onchange=renderGrowth;
 $('#growth-outcome-form').oninput=()=>{growthOutcomeDirty=true;};
 $('#growth-outcome-form').onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));data.value=Number(data.value);data.denominator=data.denominator===''?null:Number(data.denominator);data.evidence=data.evidence.split('\n').map(s=>s.trim()).filter(Boolean);if(await action('growth_outcome',{...data,revision:state.growth.revision},'Owned observation recorded')){e.target.reset();growthOutcomeDirty=false;}};
@@ -728,4 +733,57 @@ document.addEventListener('click',async e=>{
   if(el.dataset.growthApprove||el.dataset.growthDismiss){if(growthDraftEdits.has(id)){toast('Save your draft edits first','error');return;}await action('growth_review',{revision:state.growth.revision,id,status:el.dataset.growthApprove?'approved':'dismissed'},'Review updated');}
   if(el.dataset.growthCopy){try{await navigator.clipboard.writeText(state.growth.drafts.find(d=>d.id===id).text);toast('Saved draft copied — nothing published');}catch{toast('Select and copy the draft text','error');}}
   if(el.dataset.growthReply){if(activeJob())return toast('Another job is active','error');const kind='growth_draft',body={instructions:`Draft a useful reply only for opportunity ID ${el.dataset.growthReply}.`};const job=await action(state.connections.agent?kind:'handoff',{...body,kind},'Draft requested');if(!job)return;if(state.connections.agent)switchView('production');else{$('#handoff-context').textContent='Complete this draft in your current Codex chat.';$('#handoff-text').textContent=handoffText(job,kind);$('#handoff-dialog').showModal();}}
+});
+
+// Brands are selected per browser. Every request carries its destination explicitly.
+let contentRevision=null, contentDirty=false, policyDirty=false, draftContextDirty=false, crossBrandDraft=null;
+const brandName=id=>(state.brands||[]).find(b=>b.id===id)?.name||'Current brand';
+function options(select,rows,empty='Choose') {const value=select.value;select.innerHTML=`<option value="">${escapeHTML(empty)}</option>`+rows.map(([id,label])=>`<option value="${escapeHTML(id)}">${escapeHTML(label)}</option>`).join('');select.value=value;}
+function renderBrands(){
+  const brands=state.brands||[{id:'default',name:briefValue('name')||'My brand',accounts:state.accounts||[],references:state.posts.length,drafts:state.growth.drafts.length}];
+  activeBrand=state.active_brand_id||'default';localStorage.setItem('content-studio-brand',activeBrand);
+  $('#brand-switcher').innerHTML='<option value="all">All brands</option>'+brands.map(b=>`<option value="${escapeHTML(b.id)}">${escapeHTML(b.name)}</option>`).join('');$('#brand-switcher').value=view==='brands'?'all':activeBrand;
+  $('#brand-overview').innerHTML=brands.map(b=>`<article class="panel brand-tile"><span class="kicker">${b.active_jobs||0} active jobs</span><h2>${escapeHTML(b.name)}</h2><p>${b.references} references · ${b.drafts} drafts</p><p class="muted">${escapeHTML((b.accounts||[]).map(a=>a.platform+' · '+a.handle).join(', ')||'No publishing profiles added')}</p><button class="btn primary" data-open-brand="${escapeHTML(b.id)}">Open brand</button></article>`).join('');
+}
+async function chooseBrand(id){
+  if(anyDirty()){toast('Save or clear your edits before switching brands','error');$('#brand-switcher').value=activeBrand;return;}
+  if(id==='all'){switchView('brands');$('#brand-switcher').value='all';return;}
+  brandEpoch++;activeBrand=id;lastStateJSON='';selected.clear();savedListId='';resetFilters();lastJobsKey='';
+  $$('dialog[open]').forEach(d=>d.close());$('#content-brief-form').reset();$('#draft-context').reset();$('#growth-outcome-form').reset();
+  await refresh();switchView('growth');growthTab('content');
+}
+$('#brand-switcher').onchange=e=>chooseBrand(e.target.value);
+$('#manage-brands').onclick=()=>{if(!state.brands)return toast('Restart with --multi-brand to manage brands','error');$('#rename-brand-form').elements.name.value=brandName(activeBrand);renderAccounts();$('#brand-dialog').showModal();};
+function renderAccounts(){$('#brand-accounts').innerHTML='<h3>Publishing profiles</h3>'+(state.accounts||[]).map(a=>`<p>${escapeHTML(a.platform)} · ${escapeHTML(a.handle)} <a href="${escapeHTML(a.url)}" target="_blank" rel="noopener noreferrer">Profile ↗</a></p>`).join('');}
+$('#new-brand-form').onsubmit=async e=>{e.preventDefault();const r=await action('brand_create',Object.fromEntries(new FormData(e.target)),'Brand created');if(r){e.target.reset();$('#brand-dialog').close();await chooseBrand(r.id);}};
+$('#rename-brand-form').onsubmit=async e=>{e.preventDefault();await action('brand_rename',Object.fromEntries(new FormData(e.target)),'Brand renamed');};
+$('#account-form').onsubmit=async e=>{e.preventDefault();const a={...Object.fromEntries(new FormData(e.target)),id:crypto.randomUUID()};if(await action('accounts',{accounts:[...(state.accounts||[]),a]},'Profile added; voice and copy require review')){e.target.reset();renderAccounts();}};
+function briefHTML(b){return `<dl class="practical-brief">${[['audience','Who it helps'],['task','Reader task'],['save_reason','Why save or revisit'],['evidence_needed','Evidence needed'],['format','Format'],['next_action','Next action'],['hypothesis','Measurement hypothesis']].map(([k,label])=>`<div><dt>${label}</dt><dd>${escapeHTML(b[k]||'Not assessed')}</dd></div>`).join('')}</dl>`;}
+function draftBriefHTML(d){return `<p class="muted">Publishing: ${escapeHTML(brandName(d.publishing_brand_id))}${d.account_id?' · '+escapeHTML((state.accounts||[]).find(a=>a.id===d.account_id)?.handle||'Account changed'):''} · Subject: ${escapeHTML(brandName(d.subject_brand_id))}${d.campaign_id?' · Campaign '+escapeHTML(d.campaign_id):''}</p>${d.adapted_from?'<p class="notice">Adapted from '+escapeHTML(brandName(d.adapted_from.source_brand_id))+' · source revision '+escapeHTML(d.adapted_from.source_revision)+'. Approval is separate.</p>':''}${d.content_brief?'<details><summary>Practical content brief</summary>'+briefHTML(d.content_brief)+'</details>':'<p class="muted">No practical-content brief attached to this draft.</p>'}`;}
+function renderContent(){
+  const g=state.growth,briefs=g.content_briefs||[];
+  $('#content-briefs').innerHTML=briefs.map(b=>`<article class="panel growth-card"><div class="growth-card-head"><h2>${escapeHTML(b.task)}</h2><span class="badge">${escapeHTML(b.platform)}</span></div>${briefHTML(b)}<details><summary>Source evidence</summary><p>${escapeHTML(b.evidence.join('\n'))}</p></details><div class="actions"><button class="btn primary small" data-use-brief="${escapeHTML(b.id)}">Draft from this brief</button><button class="btn ghost small" data-edit-brief="${escapeHTML(b.id)}">Edit brief</button></div></article>`).join('')||'<div class="panel growth-empty"><h2>Useful beats generic.</h2><p>Collect references and supply your original insight. Then propose a reader task, the evidence it needs and a platform-appropriate format.</p></div>';
+  if(!policyDirty)for(const el of $('#discovery-policy-form').elements)if(el.name)el.value=state.discovery_policy?.[el.name]??'';
+  if(!draftContextDirty){options($('#draft-brief'),briefs.map(b=>[b.id,b.platform+' · '+b.task]),'No brief selected');options($('#draft-account'),(state.accounts||[]).map(a=>[a.id,a.platform+' · '+a.handle]),'Unassigned account');options($('#draft-subject'),(state.brands||[]).map(b=>[b.id,b.name]),'Current brand');}
+  $('#practical-references').innerHTML=state.posts.slice(0,100).map(p=>{const m=p.practical_signals||{};return `<article class="panel"><div class="growth-card-head"><a href="${escapeHTML(sourceLink(p))}" target="_blank" rel="noopener noreferrer">${escapeHTML(p.title||p.creator||p.url)}</a><span class="badge">${escapeHTML(m.match||'unknown')}</span></div><p>${escapeHTML(p.platform)} · Bookmarks ${fmt(m.bookmarks)} · Saves ${fmt(m.saves)} · Views/followers ${m.views_per_follower==null?'unknown':m.views_per_follower.toFixed(1)+'×'}</p><p class="muted">Bookmarks/views ${m.bookmarks_per_view==null?'unknown':(100*m.bookmarks_per_view).toFixed(2)+'%'} · Saves/views ${m.saves_per_view==null?'unknown':(100*m.saves_per_view).toFixed(2)+'%'}</p><details><summary>Definitions and thresholds</summary><p>${escapeHTML(m.metric_definition||'Definition unavailable')}</p><p>${escapeHTML(m.caveat||'Missing metrics remain unknown')}</p><p>${escapeHTML(Object.entries(m.checks||{}).map(([k,v])=>k+': '+v).join(' · '))}</p></details><button class="text-button" data-share-reference="${escapeHTML(p.id)}">Share reference with another brand</button></article>`;}).join('');
+  const r=g.profile_review;$('#profile-review').innerHTML=r?`<article class="panel"><h2>${escapeHTML(r.summary)}</h2><p class="notice">${escapeHTML(r.next_action)}</p>${r.findings.map(f=>`<section class="profile-finding"><h3>${escapeHTML(f.surface)}</h3><p>${escapeHTML(f.observed)}</p><p><strong>Suggested change:</strong> ${escapeHTML(f.recommendation)}</p><details><summary>Evidence</summary><p>${escapeHTML(f.evidence.join('\n'))}</p></details></section>`).join('')}<p class="muted">${r.stale?'Brand context changed — review again. ':''}Reviewed ${escapeHTML(dateTime(r.reviewed_at))}. Recommendations, not profile changes.</p></article>`:'<div class="panel growth-empty"><h2>Make the promise clear.</h2><p>Add profile URLs and collect profile evidence through Treg. The review checks the audience promise, bio, featured content, recent posts and next action. Missing evidence stays unknown.</p></div>';
+}
+$('#content-brief-form').oninput=()=>{if(!contentDirty)contentRevision=state.growth.revision;contentDirty=true;};
+$('#content-brief-form').onsubmit=async e=>{e.preventDefault();const b=Object.fromEntries(new FormData(e.target));b.evidence=b.evidence.split('\n').map(s=>s.trim()).filter(Boolean);if(await action('growth_content_brief',{revision:contentRevision??state.growth.revision,content_brief:b},'Content brief saved')){contentDirty=false;contentRevision=null;e.target.reset();}};
+$('#clear-content-brief').onclick=()=>{$('#content-brief-form').reset();contentDirty=false;contentRevision=null;};
+$('#discovery-policy-form').oninput=()=>{policyDirty=true;};
+$('#discovery-policy-form').onsubmit=async e=>{e.preventDefault();const policy=Object.fromEntries([...new FormData(e.target)].filter(([,v])=>v!=='').map(([k,v])=>[k,Number(v)]));if(await action('discovery_policy',{policy},'Discovery thresholds saved'))policyDirty=false;};
+$('#draft-context').oninput=()=>{draftContextDirty=true;};
+$('#suggest-content').onclick=()=>startJob('growth_content_job','Content research started');
+$('#review-profile').onclick=()=>startJob('growth_profile_job','Profile review started');
+function crossAccounts(){const b=(state.brands||[]).find(b=>b.id===$('#cross-brand-target').value);options($('#cross-brand-account'),(b?.accounts||[]).map(a=>[a.id,a.platform+' · '+a.handle]),'Unassigned account');}
+$('#cross-brand-target').onchange=crossAccounts;
+function openCross(value){if(!state.brands||state.brands.length<2)return toast('Create another brand first','error');crossBrandDraft=value;$('#cross-brand-form').reset();options($('#cross-brand-target'),state.brands.filter(b=>b.id!==activeBrand).map(b=>[b.id,b.name]));crossAccounts();$('#cross-brand-title').textContent=value.reference?'Share source evidence':'Adapt for another brand';$('#cross-brand-submit').textContent=value.reference?'Share reference':'Create adaptation';$('#cross-brand-dialog').showModal();}
+$('#cross-brand-form').onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));const sourceBrand=activeBrand;let r;if(crossBrandDraft.reference)r=await action('share_references',{target_brand_id:data.target_brand_id,ids:[crossBrandDraft.reference]},'Reference shared; target classifications require review');else r=await action('adapt_brand',{...data,draft_id:crossBrandDraft.draft,handoff:!state.connections.agent},'Separate adaptation requested');if(r){$('#cross-brand-dialog').close();if(r.directory){$('#handoff-context').textContent='Complete this adaptation for the target brand.';$('#handoff-text').textContent=handoffText(r,'growth_draft');$('#handoff-dialog').showModal();}else if(!crossBrandDraft.reference){draftContextDirty=false;await chooseBrand(data.target_brand_id);switchView('production');}}};
+document.addEventListener('click',e=>{const el=e.target.closest('[data-open-brand],[data-use-brief],[data-edit-brief],[data-brand-adapt],[data-share-reference]');if(!el)return;
+ if(el.dataset.openBrand)chooseBrand(el.dataset.openBrand);
+ if(el.dataset.brandAdapt)openCross({draft:el.dataset.brandAdapt});
+ if(el.dataset.shareReference)openCross({reference:el.dataset.shareReference});
+ if(el.dataset.useBrief){$('#draft-brief').value=el.dataset.useBrief;draftContextDirty=true;growthTab('review');}
+ if(el.dataset.editBrief){const b=state.growth.content_briefs.find(b=>b.id===el.dataset.editBrief);for(const [k,v] of Object.entries(b))if($('#content-brief-form').elements[k])$('#content-brief-form').elements[k].value=Array.isArray(v)?v.join('\n'):v;$('#content-brief-form').closest('details').open=true;contentRevision=state.growth.revision;contentDirty=true;}
 });

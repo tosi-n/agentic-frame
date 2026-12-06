@@ -26,7 +26,7 @@
 </aside>
 <main id="main" tabindex="-1">
   <header class="topbar">
-    <div class="crumb"><span class="live-dot" aria-hidden="true"></span><span class="crumb-label">Workspace</span><strong id="workspace-name">Loading…</strong></div>
+    <div class="crumb"><span class="live-dot" aria-hidden="true"></span><span class="crumb-label">Brand</span><select id="brand-switcher" aria-label="Active brand"></select><strong id="workspace-name" hidden>Loading…</strong><button id="manage-brands" class="text-button">Manage brands</button></div>
     <div class="topbar-actions"><label class="btn ghost small import-label" title="Import a normalized library, an AdRadar result or a studio export">Import<input type="file" id="import-file" accept="application/json,.json" hidden></label><button id="export" class="btn ghost small" title="Download brief, plan, references, breakdowns and run summaries">Export</button></div>
   </header>
   <div id="offline-banner" class="banner danger" role="alert" hidden></div>
@@ -104,18 +104,36 @@
   </section>
 
 
+  <section id="brands-view" class="view" hidden><div class="view-head"><div><span class="kicker">Your content workspace</span><h1>Every brand. One studio.</h1><p class="sub">Separate voices and approvals. Shared ideas when you choose.</p></div></div><div id="brand-overview" class="brand-grid"></div></section>
   <section id="growth-view" class="view" aria-labelledby="growth-title" hidden>
     <div class="view-head compact"><div class="view-title"><span class="kicker">05 · Participate, publish, learn</span><h1 id="growth-title">Build an audience that matters.</h1><p class="sub">Your expertise. Relevant conversations. A voice people recognize.</p></div></div>
     <p id="growth-collection-status" class="notice" role="status"></p>
     <div class="growth-overview" id="growth-overview"></div>
     <div class="shelf" role="group" aria-label="Growth sections">
-      <button data-growth-tab="conversations" class="selected" aria-pressed="true">Conversations</button><button data-growth-tab="voice" aria-pressed="false">Voice</button><button data-growth-tab="review" aria-pressed="false">Review queue</button><button data-growth-tab="results" aria-pressed="false">Results</button>
+      <button data-growth-tab="conversations" class="selected" aria-pressed="true">Conversations</button><button data-growth-tab="content" aria-pressed="false">Useful content</button><button data-growth-tab="profile" aria-pressed="false">Profile review</button><button data-growth-tab="voice" aria-pressed="false">Voice</button><button data-growth-tab="review" aria-pressed="false">Review queue</button><button data-growth-tab="results" aria-pressed="false">Results</button>
     </div>
     <div id="growth-conversations" class="growth-pane">
       <div class="plan-top"><button class="btn accent" id="growth-analyze">Find opportunities in my references</button><button class="btn ghost" data-view="search">Collect fresh references</button></div>
       <p class="muted">Ranked for audience fit and a contribution you can support. Freshness refers to retrieval; popularity alone is not fit.</p>
       <div id="growth-opportunities" class="growth-stack"></div>
     </div>
+    <div id="growth-content" class="growth-pane" hidden>
+      <div class="plan-top"><div><h2>Give people something they can use.</h2><p class="muted">Start with a reader task, then choose the format and the next action.</p></div><button id="suggest-content" class="btn accent">Suggest content briefs</button></div>
+      <details class="panel"><summary>Add or edit a content brief</summary><form id="content-brief-form" class="form-grid">
+        <input name="id" type="hidden"><label>Audience<input name="audience" required></label><label>Platform<input name="platform" placeholder="Any platform" required></label>
+        <label>What can the reader accomplish?<textarea name="task" required></textarea></label><label>Why save or revisit this?<textarea name="save_reason" required></textarea></label>
+        <label>Evidence needed<textarea name="evidence_needed" required></textarea></label><label>Format to adapt<input name="format" placeholder="Checklist, comparison, demonstration…" required></label>
+        <label>Intended next action<input name="next_action" required></label><label>Measurable hypothesis<textarea name="hypothesis" required></textarea></label>
+        <label class="span-2">Source evidence (one reference per line)<textarea name="evidence" required></textarea></label><div class="actions span-2"><button class="btn primary">Save content brief</button><button id="clear-content-brief" type="button" class="btn ghost">New brief</button></div>
+      </form></details><div id="content-briefs" class="growth-stack"></div>
+      <details class="panel"><summary>Discovery experiment thresholds</summary><p class="muted">Optional filters, not universal quality rules. Missing values remain unknown. Compare within a platform.</p><form id="discovery-policy-form" class="form-grid">
+      <label>Maximum followers<input name="max_followers" type="number" min="0"></label><label>Minimum views<input name="min_views" type="number" min="0"></label>
+      <label>Minimum views / followers<input name="min_views_per_follower" type="number" min="0" step="any"></label><label>Maximum age (days)<input name="max_age_days" type="number" min="0" step="any"></label>
+      <label>Minimum bookmarks / views<input name="min_bookmarks_per_view" type="number" min="0" max="1" step="any"></label><label>Minimum saves / views<input name="min_saves_per_view" type="number" min="0" max="1" step="any"></label>
+      <label>Minimum bookmarks / likes<input name="min_bookmarks_per_like" type="number" min="0" step="any"></label><button class="btn primary">Save thresholds</button></form></details>
+      <div id="practical-references" class="growth-stack"></div>
+    </div>
+    <div id="growth-profile" class="growth-pane" hidden><div class="plan-top"><div><h2>Give visitors a reason to stay.</h2><p class="muted">Review the audience promise, profile, recent content and destination using collected evidence.</p></div><button id="review-profile" class="btn accent">Review profile conversion</button></div><div id="profile-review"></div></div>
     <div id="growth-voice" class="growth-pane" hidden>
       <form id="growth-voice-form" class="panel form-grid">
         <div class="span-2"><h2>Your voice, in your words.</h2><p id="growth-voice-status" class="muted"></p></div>
@@ -129,6 +147,7 @@
     <div id="growth-review" class="growth-pane" hidden>
       <div class="plan-top"><button class="btn accent" id="growth-draft">Draft posts &amp; replies</button><label>Show <select id="growth-review-filter"><option value="all">All drafts</option><option value="draft">Needs review</option><option value="approved">Approved</option><option value="dismissed">Dismissed</option></select></label></div>
       <p class="muted">Review approves copy only. Copy it for manual posting or ask your agent to use a separately authorized connector.</p>
+      <form id="draft-context" class="panel form-grid"><label>Content brief<select id="draft-brief" name="content_brief_id"></select></label><label>Publishing account<select id="draft-account" name="account_id"></select></label><label>Platform<input name="platform" placeholder="Optional when account selected"></label><label>Subject brand<select id="draft-subject" name="subject_brand_id"></select></label><label>Campaign ID<input name="campaign_id" placeholder="Shared ID across brand variants"></label><label>Draft instructions<textarea name="instructions" placeholder="Original insight, evidence, constraints"></textarea></label></form>
       <div id="growth-drafts" class="growth-stack"></div>
     </div>
     <div id="growth-results" class="growth-pane" hidden>
@@ -278,5 +297,10 @@
 </dialog>
 <dialog id="connections-dialog" aria-labelledby="connections-title"><button class="close" data-close="connections-dialog" aria-label="Close connection details">×</button><h2 id="connections-title">Local connections</h2><div id="connections-content"></div></dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="brand-dialog"><div class="dialog-head"><h2>Brands &amp; accounts</h2><button type="button" data-close="brand-dialog" aria-label="Close brand manager">×</button></div><p class="muted">Accounts describe intended destinations. Adding one does not connect or authorize publishing.</p>
+<form id="new-brand-form" class="actions"><label>New brand name<input name="name" required maxlength="80"></label><button class="btn primary">Create brand</button></form>
+<form id="rename-brand-form" class="actions"><label>Current brand name<input name="name" required maxlength="80"></label><button class="btn ghost">Rename brand</button></form>
+<div id="brand-accounts"></div><form id="account-form" class="form-grid"><label>Platform<input name="platform" required></label><label>Handle or page name<input name="handle" required></label><label class="span-2">Public profile URL<input name="url" type="url" required></label><button class="btn primary">Add account</button></form></dialog>
+<dialog id="cross-brand-dialog"><div class="dialog-head"><h2 id="cross-brand-title">Adapt for another brand</h2><button type="button" data-close="cross-brand-dialog" aria-label="Close brand adaptation">×</button></div><form id="cross-brand-form" class="form-grid"><label>Publishing brand<select id="cross-brand-target" name="target_brand_id" required></select></label><label>Publishing account<select id="cross-brand-account" name="account_id"></select></label><label>Platform<input name="platform" placeholder="Required for a draft" ></label><label>Campaign ID<input name="campaign_id"></label><label class="span-2">Adaptation instructions<textarea name="instructions" placeholder="How should the perspective change?"></textarea></label><p class="muted span-2">Creates a separate unapproved draft using the target brand voice. Source approval and personal experience do not transfer.</p><button class="btn primary" id="cross-brand-submit">Create adaptation</button></form></dialog>
 </body>
 </html>
