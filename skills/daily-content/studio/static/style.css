@@ -460,3 +460,8 @@ span.beat-time,.beat-time:disabled{color:var(--faint);border-color:var(--line-2)
 #growth-content > details { margin:20px 0; padding:20px; }
 #draft-context { margin-bottom:24px; }
 @media(max-width:700px) { .practical-brief { grid-template-columns:1fr; } .topbar { flex-wrap:wrap; height:auto; gap:12px; } #brand-switcher { max-width:180px; } }
+
+.visual-package { margin: 1.5rem 0; padding: 1rem; border: 1px solid var(--border); border-radius: 12px; }
+.visual-package .artifact-grid { grid-template-columns: repeat(auto-fit,minmax(220px,1fr)); }
+.visual-package img,.visual-package video { max-height: 620px; object-fit: contain; width: 100%; }
+#visual-references { min-height: 7rem; }

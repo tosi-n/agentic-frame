@@ -6,6 +6,7 @@ from urllib.error import HTTPError
 from test_studio import Studio,RESEARCH,post,Handler,ThreadingHTTPServer
 from workspace import Workspace
 import growth
+import hashlib
 
 
 def brief():return dict(id='task',audience='Educators',task='Choose an accessible lesson format',save_reason='Reusable checklist',evidence_needed='Tested examples',format='Checklist',next_action='Try one lesson',hypothesis='More qualified enquiries',platform='linkedin',evidence=['fixture:research'])
@@ -29,13 +30,13 @@ class BrandTests(unittest.TestCase):
         self.b.dispatch('brief',{'brief':{'name':'Target'}});self.assertNotEqual(self.a.state['brief'],self.b.state['brief'])
         self.assertIs(self.hub.select(self.a.brand_id),self.a)
     def test_cross_brand_adaptation_uses_target_voice_and_never_approval(self):
-        self.a.state['growth']=growth.apply_agent(self.a.state['growth'],'growth_draft',{'drafts':[draft()]},self.a.lib.now());source=self.a.state['growth']['drafts'][0];source['status']='approved'
+        self.a.state['growth']=growth.apply_agent(self.a.state['growth'],'growth_draft',{'drafts':[draft()]},self.a.lib.now());source=self.a.state['growth']['drafts'][0];source['status']='approved';source['visual_package']={'manifest':'source-only','assets':[]}
         self.b.state['growth']['voice']['guidance']='Target voice'
         job=self.hub.dispatch(self.a,'adapt_brand',{'target_brand_id':self.b.brand_id,'draft_id':source['id'],'handoff':True,'platform':'linkedin','campaign_id':'launch'})
         self.assertEqual(job['payload']['growth']['voice']['guidance'],'Target voice');self.assertNotIn('status',job['payload']['adaptation'])
         self.b.dispatch('complete',{'id':job['id'],'result':{'status':'complete','drafts':[dict(draft(),status='approved')]}})
         result=self.b.state['growth']['drafts'][0];self.assertEqual(result['status'],'draft');self.assertEqual(result['publishing_brand_id'],self.b.brand_id);self.assertEqual(result['subject_brand_id'],self.a.brand_id);self.assertEqual(result['campaign_id'],'launch');self.assertEqual(result['adapted_from']['source_draft_id'],source['id'])
-        self.assertEqual(source['status'],'approved')
+        self.assertEqual(source['status'],'approved');self.assertNotIn('visual_package',result)
     def test_stale_brand_context_rejects_worker_completion(self):
         job=self.b.dispatch('handoff',{'kind':'growth_content_job'})
         self.b.dispatch('brief',{'brief':{'name':'Changed'}})
@@ -61,7 +62,10 @@ class BrandTests(unittest.TestCase):
         with self.assertRaises(HTTPError):req('/api/state','invalid')
         folder=self.b.root/'jobs/test';folder.mkdir(parents=True);(folder/'test.txt').write_text('target artifact')
         self.b.state['jobs'].append({'id':'test','status':'complete','artifacts':[{'path':'jobs/test/test.txt','url':'/artifacts/jobs/test/test.txt'}]})
-        url=self.hub.public(self.b)['jobs'][0]['artifacts'][0]['url']
+        self.b.state['growth']['drafts']=[{'id':'paired','revision':1,'status':'draft','visual_package':{'draft_revision':1,'assets':[{'path':'jobs/test/test.txt','url':'/artifacts/jobs/test/test.txt','sha256':hashlib.sha256(b'target artifact').hexdigest()}]}}]
+        public=self.hub.public(self.b)
+        url=public['jobs'][0]['artifacts'][0]['url']
+        self.assertEqual(public['growth']['drafts'][0]['visual_package']['assets'][0]['url'],url)
         with urlopen(base+url) as r:self.assertEqual(r.read(),b'target artifact')
         with self.assertRaises(HTTPError):urlopen(base+'/artifacts/jobs/test/test.txt')
     def test_duplicate_name_and_unknown_target_rejected(self):

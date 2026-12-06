@@ -14,3 +14,10 @@ Explain who the profile serves, what a visitor can expect repeatedly, whether re
 Write a durable `profile-review.json` at the user-selected output location with `status`, `summary`, `next_action`, `evidence` and `findings`: each finding has `surface`, `observed`, `recommendation`, `evidence`. Evidence is an inspected URL, export or receipt reference. Distinguish observed issues from inferred improvements. If nothing was inspected, return `needs_input` with the missing evidence rather than a review. Recommendations never authorize changing a profile.
 
 For an optional Content Studio handoff, return the review as `profile_review` in the `growth_profile_job` result. In a direct Codex/Claude chat the same artifact and workflow work without a server. Compare subsequent owned profile visits, follows and destination conversions only when account, window and attribution are known; a viral post does not establish profile conversion or sales.
+
+When reviewing visual profile surfaces, inspect actual avatar/banner, pinned media
+and recent resources; state cover-only versus full-content coverage. Text samples
+can inform voice but cannot substantiate visual findings. To produce recommended
+reference cards, diagrams, carousels or videos, hand off an evidence-backed content
+brief to daily-content/references/visual-content.md and existing production skills.
+The profile review itself is never a rendered visual deliverable.

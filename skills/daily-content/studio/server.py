@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import content_analysis
 import growth
+import visual_package
 from workspace import Workspace
 from connections import configure_treg
 import argparse
@@ -24,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
 
 HERE = Path(__file__).resolve().parent
-ROUTES = {'video-edit', 'hyperframes', 'dreamina-canvas-cli', 'static-ads', 'ugc-video', 'tesseract-motion', 'post-to-video'}
+ROUTES = {'frontend-design', 'video-edit', 'hyperframes', 'dreamina-canvas-cli', 'static-ads', 'ugc-video', 'tesseract-motion', 'post-to-video'}
 
 
 def load_research(path, module_name="trend_library"):
@@ -120,6 +121,12 @@ class Studio:
             post['preview']=self.previews.describe(post)
             file=self.previews.file(post['id'])
             if file:post['preview']['url']='/previews/'+file.name+'?brand='+self.brand_id
+        for draft in data['growth']['drafts']:
+            if draft.get('visual_package'):
+                try:visual_package.check(draft,self.root)
+                except ValueError as exc:
+                    draft['visual_package']['stale_reason']=str(exc)
+                    if draft['status']=='approved':draft['status']='draft'
         data['brief_hash'] = self.lib.digest(data['brief'])
         data['cohort_rankings'] = content_analysis.cohort_rankings(data['posts'])
         data['format_groups'] = content_analysis.groups(data['posts'] + data['ads'], data['analyses'])
@@ -156,9 +163,12 @@ class Studio:
             external = action == 'handoff'
             if external:
                 action = data.get('kind')
-                if action not in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content', 'growth_analyze', 'growth_draft', 'growth_voice_job', 'growth_content_job', 'growth_profile_job'):
+                if action not in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content', 'growth_analyze', 'growth_draft', 'growth_voice_job', 'growth_content_job', 'growth_profile_job', 'growth_visual'):
                     raise ValueError('Unsupported external job kind')
             if action in ('growth_voice', 'growth_review', 'growth_outcome', 'growth_content_brief'):
+                if action == 'growth_review' and data.get('status') == 'approved':
+                    draft=next((d for d in self.state['growth']['drafts'] if d['id']==data.get('id')),None)
+                    if draft and draft.get('visual_package'):visual_package.check(draft,self.root)
                 self.state['growth'] = growth.transition(self.state['growth'], action, data, self.lib.now())
             elif action == 'accounts':
                 rows=data.get('accounts')
@@ -302,7 +312,7 @@ class Studio:
                         item['reference_ids'] = [pid for pid in item['reference_ids'] if pid != post['id']]
                         if item['id'] in membership: item['reference_ids'].append(post['id'])
                 post['saved'] = saved
-            elif action in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content', 'growth_analyze', 'growth_draft', 'growth_voice_job', 'growth_content_job', 'growth_profile_job'):
+            elif action in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content', 'growth_analyze', 'growth_draft', 'growth_voice_job', 'growth_content_job', 'growth_profile_job', 'growth_visual'):
                 if not external and (not self.agent or not self.codex):
                     raise ValueError('Agent runner unavailable. Start with --enable-agent and a working Codex CLI.')
                 if action.startswith('growth_'):
@@ -319,6 +329,24 @@ class Studio:
                         campaign_id=growth.text(data.get('campaign_id',''),'campaign ID',False,200),
                         account=account, platform=account['platform'] if account else platform,
                         content_brief=copy.deepcopy(content_brief), adaptation=copy.deepcopy(data.get('_adaptation')))
+
+
+                    if action == 'growth_visual':
+                        draft=next((d for d in self.state['growth']['drafts'] if d['id']==data.get('draft_id')),None)
+                        if not draft:raise ValueError('Save a draft before creating its visual package')
+                        route=data.get('route','frontend-design')
+                        if route not in ROUTES or not self.skill_path(route):raise ValueError('Selected visual skill is not installed')
+                        width=data.get('width',1080);height=data.get('height',1350)
+                        if any(type(v) is not int or not 320<=v<=4096 for v in (width,height)):raise ValueError('Dimensions must be 320–4096 pixels')
+                        ids=data.get('ids',[])
+                        if not isinstance(ids,list) or len(ids)>10:raise ValueError('Select at most ten visual references')
+                        refs=[p for p in self.state['posts'] if p['id'] in ids]
+                        if len(refs)!=len(set(ids)):raise ValueError('Unknown visual reference')
+                        payload.update(draft=copy.deepcopy(draft),route=route,width=width,height=height,
+                            format=growth.text(data.get('format','reference card'),'format',limit=200),
+                            posts=refs,visual_references=[{'id':p['id'],'url':p['url'],
+                              'cached_cover':str(self.previews.file(p['id'])) if self.previews.file(p['id']) else None,
+                              'analysis':self.state['analyses'].get(p['id'])} for p in refs])
 
                 elif action == 'analyze_content':
                     selected = [p for p in self.state['posts'] + self.state['ads'] if p['id'] in data.get('ids', [])]
@@ -481,7 +509,7 @@ Search collection is executed separately by the server only after the human appr
             if job['kind'].startswith('growth_') and result['status'] in ('complete', 'partial', 'no_data'):
                 if self.lib.digest(job['payload']['brief']) != self.lib.digest(self.state['brief']) or job['payload']['growth']['revision'] != self.state['growth']['revision']:
                     raise ValueError('Growth context changed during this job. Review the local result before retrying.')
-                proposed_growth = growth.apply_agent(self.state['growth'], job['kind'], result, self.lib.now())
+                proposed_growth = (copy.deepcopy(self.state['growth']) if job['kind']=='growth_visual' else growth.apply_agent(self.state['growth'], job['kind'], result, self.lib.now()))
                 if job['kind']=='growth_draft':
                     old_ids={d['id'] for d in self.state['growth']['drafts']}
                     for draft in proposed_growth['drafts']:
@@ -508,6 +536,13 @@ Search collection is executed separately by the server only after the human appr
                 Path(a['path']).suffix.lower() in ('.mp4', '.webm', '.png', '.jpg', '.jpeg', '.webp', '.mp3', '.wav') for a in artifacts
             ):
                 raise ValueError('Production cannot be complete without a rendered media artifact; use partial or needs_input for preparation.')
+            if job['kind']=='growth_visual' and result['status']=='complete':
+                package=visual_package.validate(result.get('visual_package'),artifacts,folder,self.root,job['payload'])
+                draft=next(d for d in proposed_growth['drafts'] if d['id']==job['payload']['draft']['id'])
+                draft.update(visual_package=package,status='draft')
+                proposed_growth['revision']+=1
+            elif job['kind']=='growth_visual':
+                proposed_growth=None
             analyses = {}
             if result.get('analyses') is not None:
                 if job['kind'] != 'analyze_content' or not isinstance(result['analyses'],dict): raise ValueError('Unexpected content analysis')

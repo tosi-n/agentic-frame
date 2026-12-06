@@ -92,11 +92,17 @@ def transition(current, action, data, now):
         if 'text' in data:
             d['text']=text(data['text'],'draft');d['revision']+=1;d['status']='draft'
             d['voice_revision']=g['voice']['revision']
+            if d.get('visual_package'):
+                d['visual_package']['stale_reason']='Copy changed; render and review the pair again'
+                d['visual_package'].pop('approved_manifest',None)
         else:
             status=data.get('status')
             if status not in ('approved','dismissed','draft'): raise ValueError('Invalid review status')
             if status=='approved' and (not g['voice']['approved'] or d['voice_revision']!=g['voice']['revision']):
                 raise ValueError('Approve the current voice and revise this draft against it first')
+            if status=='approved' and d.get('visual_package'):
+                if d['visual_package'].get('stale_reason') or d['visual_package']['draft_revision']!=d['revision']:raise ValueError('Visual package is stale; render it again')
+                d['visual_package']['approved_manifest']=d['visual_package']['manifest']
             d['status']=status
         d['updated_at']=now
     elif action == 'growth_outcome':
@@ -116,7 +122,7 @@ def transition(current, action, data, now):
             if isinstance(val,bool) or not isinstance(val,(int,float)) or not math.isfinite(val) or val < 0: raise ValueError('Metrics must be finite nonnegative numbers')
         if o['denominator'] is not None and (o['denominator']<=0 or o['value']>o['denominator']): raise ValueError('Invalid rate denominator')
         if len(g['outcomes'])>=2000: raise ValueError('Export outcomes before adding more')
-        o.update(id=uuid.uuid4().hex,draft_id=draft['id'],opportunity_id=draft.get('opportunity_id'),recorded_at=now,ownership='owned_report_supplied')
+        o.update(draft_revision=draft['revision'],visual_manifest=draft.get('visual_package',{}).get('manifest'),id=uuid.uuid4().hex,draft_id=draft['id'],opportunity_id=draft.get('opportunity_id'),recorded_at=now,ownership='owned_report_supplied')
         g['outcomes'].append(o)
     else: raise ValueError('Unknown growth action')
     for draft in g['drafts']:
