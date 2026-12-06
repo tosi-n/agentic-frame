@@ -119,3 +119,11 @@ The header switches brands or shows an All brands summary. Brand selection is pe
 Account metadata is saved per brand (platform, handle, public profile URL); it does not connect providers. Shared campaign IDs connect variants while their approvals and outcomes stay separate. Useful content and Profile review tabs expose the same contracts available directly to agent chats. Discovery thresholds do not collect data or schedule refreshes. Export is a per-brand research artifact, not a complete workspace backup; back up registered directories and brands.json for full restoration.
 
 Version 0.7 requires the companion managed `content-trend-research` from managed-skills 0.7.0 or newer. Update both skill sources together.
+
+## Durable previews (0.7.1)
+
+Install companion managed content-trend-research 0.7.1 or newer. Studio caches supplied HTTPS thumbnail images locally under each brand's `previews/` directory on startup/import/search. Display and cache reads never call Treg. Back up that directory with brand data. Cached images survive signed-URL expiry and server restart; image files are served only within their registered brand.
+
+Use **Refresh previews** in Discovery for selected references, or up to 100 uncached references in the current shelf. The dialog shows the count and maximum spend per reference/total. Existing cache and working source images are reused without a paid call. The explicit `refresh_previews` bridge action accepts `{ids:[...],per_post_micro:50000}`; it uses known-post Treg detail capabilities with live catalog validation and unique per-run receipts, never topic searches. It does not alter metrics, drafts, saves or approvals. Unsupported platforms or paid ads keep their original links; refresh paid-ad metadata through the existing AdRadar workflow.
+
+Progress and actual billed cost appear in Production. Unknown cost or uncertain transport results require receipt reconciliation before another attempt. A failed provider response is not a deleted post. Report missing, inaccessible and cached states accurately. Clearing browser cache does not repair expired remote links.

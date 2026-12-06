@@ -82,3 +82,17 @@ class PracticalContractTests(unittest.TestCase):
         result=growth.transition(current,'growth_content_brief',{'revision':0,'content_brief':brief()},'2026-12-06T12:00:00Z')
         self.assertEqual(len(result['content_briefs']),1)
         with self.assertRaises(ValueError):growth.transition(result,'growth_content_brief',{'revision':0,'content_brief':brief()},'2026-12-06T12:00:00Z')
+
+class CachedPreviewRoutingTests(unittest.TestCase):
+    setUp=BrandTests.setUp
+    def test_cached_image_is_brand_scoped_and_survives_source_failure(self):
+        self.b.previews.fetch=lambda url:(b'\xff\xd8\xfftest','.jpg')
+        p=post();self.b.dispatch('import',{'posts':[p]});ident=self.b.state['posts'][0]['id']
+        self.b.previews.store(self.b.state['posts'][0],['https://example.org/image'])
+        server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.app=self.a;server.workspace=self.hub
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start();self.addCleanup(lambda:(server.shutdown(),server.server_close(),thread.join()))
+        base=f'http://127.0.0.1:{server.server_port}';url=self.hub.public(self.b)['posts'][0]['preview']['url']
+        with urlopen(base+url) as r:self.assertEqual(r.read(),b'\xff\xd8\xfftest')
+        with self.assertRaises(HTTPError):urlopen(base+url.split('?')[0]+'?brand='+self.a.brand_id)
+        with self.assertRaises(ValueError):self.b.dispatch('refresh_previews',{'ids':['unknown']})
+        with self.assertRaises(ValueError):self.b.dispatch('refresh_previews',{'ids':[ident],'per_post_micro':-1})

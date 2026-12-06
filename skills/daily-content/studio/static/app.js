@@ -125,8 +125,9 @@ function renderFilterState(adsView) {
 
 // ── Library: cards ───────────────────────────────────────────────────────────
 function coverHTML(p) {
-  const thumb = safeHTTPS(p.thumbnail);
-  const fallback = `<div class="fallback tone-${tone(p.id)}"><span class="fallback-platform">${escapeHTML(platformName(p))}</span><span class="fallback-title">${escapeHTML(p.title || 'Untitled reference')}</span><span class="fallback-note">No thumbnail returned</span></div>`;
+  const local=p.preview?.url;
+  const thumb = /^\/previews\/[a-f0-9]{64}\.(jpg|png|webp|gif)\?brand=[a-zA-Z0-9_-]+$/.test(local||'') ? local : safeHTTPS(p.thumbnail);
+  const fallback = `<div class="fallback tone-${tone(p.id)}"><span class="fallback-platform">${escapeHTML(platformName(p))}</span><span class="fallback-title">${escapeHTML(p.title || 'Untitled reference')}</span><span class="fallback-note">${escapeHTML(p.preview?.last_error || (thumb ? "Preview unavailable — refresh through Treg" : "No preview supplied"))}</span></div>`;
   return thumb && !brokenThumbs.has(thumb) ? `<img src="${escapeHTML(thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-fallback-tone="${tone(p.id)}">` : fallback;
 }
 function metricCells(p) {
@@ -155,7 +156,7 @@ function cardHTML(p) {
   <div class="card-body">
     <h3><button data-open="${id}">${title}</button></h3>
     <div class="who"><span class="avatar tone-${tone(p.creator || p.id)}" aria-hidden="true">${escapeHTML(initial(p.creator))}</span><span class="handle">${escapeHTML(p.creator || 'Creator unknown')}</span>${isWatched(p) ? '<span class="watching" title="Watched creator">◉ watching</span>' : ''}<span class="followers">${escapeHTML(followers)}</span></div>
-    <dl class="metrics">${metricCells(p)}</dl>
+    <p class="small muted">${p.preview?.status==='cached'?'Preview cached locally':p.preview?.status==='unavailable'?'Preview unavailable · refresh available':'Preview not cached yet'}</p><dl class="metrics">${metricCells(p)}</dl>
     <div class="card-foot"><span>${escapeHTML(distribution)}</span><span>${escapeHTML(p.format || 'format unknown')}</span></div>
   </div>
 </article>`;
@@ -418,7 +419,7 @@ function openAdapt(ids, instructions = '') {
   $('#production-instructions').value = instructions; $('#adapt-dialog').showModal();
 }
 
-const JOB_LABEL = {growth_content_job:'Practical content briefs', growth_profile_job:'Profile conversion review', growth_analyze:'Conversation opportunities', growth_draft:'Growth drafts', growth_voice_job:'Voice proposal', research:'identity research', prepare:'organic search planning', prepare_ads:'advertiser scope research', analyze:'fit analysis'};
+const JOB_LABEL = {refresh_previews:'Preview refresh',growth_content_job:'Practical content briefs', growth_profile_job:'Profile conversion review', growth_analyze:'Conversation opportunities', growth_draft:'Growth drafts', growth_voice_job:'Voice proposal', research:'identity research', prepare:'organic search planning', prepare_ads:'advertiser scope research', analyze:'fit analysis'};
 async function startJob(kind, message, body = {}) {
   if (activeJob()) {toast('Another job is active. Wait for it to finish before starting another.', 'error'); return false;}
   if (state.connections.agent) {if (await action(kind, body, message)) {switchView('production'); return true;} return false;}
@@ -501,7 +502,7 @@ function searchPanel(ads) {
 }
 
 // ── Production ───────────────────────────────────────────────────────────────
-const KIND = {produce:'Production draft', analyze_content:'Content analysis', analyze:'Fit analysis', research:'Identity research', prepare:'Organic search plan', prepare_ads:'Advertiser scope', collect_ads:'Meta ad collection', search:'Organic collection'};
+const KIND = {refresh_previews:'Preview refresh',produce:'Production draft', analyze_content:'Content analysis', analyze:'Fit analysis', research:'Identity research', prepare:'Organic search plan', prepare_ads:'Advertiser scope', collect_ads:'Meta ad collection', search:'Organic collection'};
 const HINT = {needs_input:'Provide what the summary asks for, then request a revision or start a new job.', blocked:'Nothing was applied. Resolve the stated access or validation problem, then retry.', interrupted:'The server restarted during this job. Review its local artifacts before retrying.', partial:'Some output is usable; gaps are listed in the summary.', no_data:'The run completed and found nothing in scope.', running:'Working… this page updates automatically.', queued:'Waiting to start.'};
 function jobMatches(j) {return jobFilter === 'all' || (jobFilter === 'active' ? ACTIVE : jobFilter === 'attention' ? ATTENTION : DONE).includes(j.status);}
 function artifactHTML(a) {
@@ -787,3 +788,21 @@ document.addEventListener('click',e=>{const el=e.target.closest('[data-open-bran
  if(el.dataset.useBrief){$('#draft-brief').value=el.dataset.useBrief;draftContextDirty=true;growthTab('review');}
  if(el.dataset.editBrief){const b=state.growth.content_briefs.find(b=>b.id===el.dataset.editBrief);for(const [k,v] of Object.entries(b))if($('#content-brief-form').elements[k])$('#content-brief-form').elements[k].value=Array.isArray(v)?v.join('\n'):v;$('#content-brief-form').closest('details').open=true;contentRevision=state.growth.revision;contentDirty=true;}
 });
+
+// Preview refresh is explicit; rendering and local-cache reads never spend Treg credit.
+let previewIds=[];
+$('#refresh-previews').onclick=()=>{
+ const rows=(selected.size?[...state.posts,...state.ads]:shelf==='ads'?state.ads:state.posts).filter(p=>selected.size?selected.has(p.id):p.preview?.status!=='cached');
+ previewIds=rows.slice(0,100).map(p=>p.id);
+ if(!previewIds.length)return toast('All previews are cached. Select individual references to check their cache.');
+ $('#preview-scope').textContent=`Check ${previewIds.length} references for ${brandName(activeBrand)}. Reuse cached images and try existing URLs first. Only unavailable previews trigger Treg. Up to one paid detail call per reference; unsupported sources remain linked. ${rows.length>100?'This batch covers the first 100; run again for the remainder.':''}`;
+ $('#preview-refresh-dialog').showModal();
+};
+$('#preview-refresh-form').onsubmit=async e=>{
+ e.preventDefault();const per=Number($('#preview-budget').value);
+ if(!Number.isFinite(per)||per<0||per>1)return toast('Choose a per-reference ceiling from $0 to $1','error');
+ const job=await action('refresh_previews',{ids:previewIds,per_post_micro:Math.round(per*1000000)},'Preview refresh started');
+ if(job){brokenThumbs.clear();$('#preview-refresh-dialog').close();switchView('production');}
+};
+$('#preview-budget').oninput=()=>{$('#preview-total').textContent=`Maximum total: $${(previewIds.length*Number($('#preview-budget').value||0)).toFixed(2)}. Cached previews cost nothing.`;};
+$('#refresh-previews').addEventListener('click',()=>$('#preview-budget').oninput());

@@ -45,6 +45,12 @@ class Studio:
         self.lib = load_research(research)
         if not hasattr(self.lib,"practical_signals"):
             raise ValueError("Update content-trend-research to managed-skills 0.7.0 or newer")
+        preview_path=Path(research).expanduser()/"helpers/previews.py"
+        if not preview_path.is_file():raise ValueError("Update managed content-trend-research for thumbnail caching")
+        preview_spec=importlib.util.spec_from_file_location("preview_cache",preview_path)
+        preview_module=importlib.util.module_from_spec(preview_spec);preview_spec.loader.exec_module(preview_module)
+        self.previews=preview_module.Cache(self.root/'previews')
+        self.cache_enabled=False
         self.research = str(Path(research).expanduser().resolve())
         self.ads_skill = str(Path(ads_skill).expanduser().resolve()) if ads_skill else str(Path(self.research).parent / "competitor-ad-research")
         self.ads_lib = load_research(self.ads_skill, "ad_library") if (Path(self.ads_skill)/"helpers/library.py").is_file() else None
@@ -110,6 +116,10 @@ class Studio:
             p['practical_signals'] = self.lib.practical_signals(p, self.state['discovery_policy'])
         for ad in data['ads']:
             ad['performance'] = self.ads_lib.metrics(ad) if self.ads_lib else {}
+        for post in data['posts']+data['ads']:
+            post['preview']=self.previews.describe(post)
+            file=self.previews.file(post['id'])
+            if file:post['preview']['url']='/previews/'+file.name+'?brand='+self.brand_id
         data['brief_hash'] = self.lib.digest(data['brief'])
         data['cohort_rankings'] = content_analysis.cohort_rankings(data['posts'])
         data['format_groups'] = content_analysis.groups(data['posts'] + data['ads'], data['analyses'])
@@ -162,6 +172,16 @@ class Studio:
                 self.state['growth']=growth.invalidate(self.state['growth'])
             elif action == 'discovery_policy':
                 self.state['discovery_policy']=self.lib.validate_discovery_policy(data.get('policy',{}))
+            elif action == 'refresh_previews':
+                ids=data.get('ids')
+                if not isinstance(ids,list) or not 1<=len(ids)<=100 or len(set(ids))!=len(ids):raise ValueError('Select 1–100 references')
+                posts=[copy.deepcopy(p) for p in self.state['posts']+self.state['ads'] if p['id'] in ids]
+                if len(posts)!=len(ids):raise ValueError('Unknown reference')
+                budget=data.get('per_post_micro',50000)
+                if type(budget)!=int or not 0<=budget<=1000000:raise ValueError('Per-post ceiling must be between $0 and $1')
+                job=self.new_job('refresh_previews',{'posts':posts,'per_post_micro':budget})
+                threading.Thread(target=self.refresh_previews,args=(job,),daemon=True).start()
+                return job
             elif action == 'brief':
                 if not isinstance(data.get('brief'), dict):
                     raise ValueError('Expected a brief object')
@@ -353,6 +373,7 @@ class Studio:
             else:
                 raise ValueError('Unknown action')
             self.save()
+            self.cache_previews()
             return {'ok': True}
 
     def update_job(self, job, **changes):
@@ -369,8 +390,23 @@ class Studio:
                 self.state['collection_evidence'].extend(result.get('collection_evidence', []))
                 self.state['runs'].append(dict(result, posts=[p['id'] for p in result['posts']], id=job['id'], at=self.lib.now()))
                 self.update_job(job, status=result['status'], summary=f"{len(result['posts'])} posts and {len(result.get('collection_evidence', []))} raw evidence batches collected. " + '; '.join(result['gaps']))
+                self.cache_previews()
         except Exception as exc:
             self.update_job(job, status='blocked', summary=str(exc))
+
+    def cache_previews(self):
+        if not self.cache_enabled:return
+        if getattr(self,'cache_thread',None) and self.cache_thread.is_alive():return
+        self.cache_thread=threading.Thread(target=self.previews.cache_existing,args=(copy.deepcopy(self.state['posts']+self.state['ads']),),daemon=True)
+        self.cache_thread.start()
+
+    def refresh_previews(self,job):
+        self.update_job(job,status='running',summary='Caching images and refreshing unavailable previews through Treg')
+        try:
+            result=self.previews.refresh(job['payload']['posts'],self.root/'jobs'/job['id'],job['payload']['per_post_micro'],request_fn=self.lib.treg,
+                progress=lambda done,total:self.update_job(job,summary=f'Checked {done} of {total} previews'))
+            self.update_job(job,status='complete' if result['cached']==result['requested'] else 'partial',summary=f"{result['cached']} of {result['requested']} previews cached. Treg cost ${result['cost_micro_usd']/1000000:.4f}. Unavailable sources retain their links.")
+        except Exception as exc:self.update_job(job,status='blocked',summary=str(exc))
 
     def prompt(self, job, folder):
         contract = (HERE / 'agent-contract.md').read_text()
@@ -540,7 +576,7 @@ class Handler(BaseHTTPRequestHandler):
     def app(self):
         hub=getattr(self.server,'workspace',None)
         ident=self.headers.get('X-Studio-Brand')
-        if not ident and urlsplit(self.path).path.startswith('/artifacts/'):
+        if not ident and urlsplit(self.path).path.startswith(('/artifacts/','/previews/')):
             ident=parse_qs(urlsplit(self.path).query).get('brand',[None])[0]
         return hub.select(ident) if hub else self.server.app
 
@@ -594,6 +630,13 @@ class Handler(BaseHTTPRequestHandler):
                     access, _ = self.app.lib.treg('/catalog/endpoints/' + endpoint + '/access', {})
                     return self.send(200, dict(result, access=access))
                 return self.send(404, {'error': 'Not found'})
+            if path.startswith('/previews/'):
+                name=path.removeprefix('/previews/')
+                if not re.fullmatch(r'[a-f0-9]{64}\.(jpg|png|webp|gif)',name):return self.send(404,{'error':'Preview not found'})
+                files=[self.app.previews.file(ident) for ident in list(self.app.previews.entries)]
+                file=next((f for f in files if f and f.name==name),None)
+                if not file:return self.send(404,{'error':'Preview not found'})
+                return self.send(200,file.read_bytes(),mimetypes.guess_type(name)[0])
             if path.startswith('/artifacts/'):
                 relative = path.removeprefix('/artifacts/')
                 approved = {a['path'] for j in self.app.state['jobs'] for a in j['artifacts']}
@@ -689,6 +732,8 @@ def main():
     app.lib.atomic(runtime, {'url': f'http://127.0.0.1:{server.server_port}', 'token': app.token})
     runtime.chmod(0o600)
     if hub:hub.write_runtimes(f'http://127.0.0.1:{server.server_port}')
+    for brand_app in (hub.apps.values() if hub else [app]):
+        brand_app.cache_enabled=True;brand_app.cache_previews()
     print(f'Treg connection: {connection_source}', flush=True)
     print(f'Content Studio: http://127.0.0.1:{server.server_port}', flush=True)
     print(f'Data: {root}', flush=True)
