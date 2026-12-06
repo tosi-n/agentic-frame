@@ -75,3 +75,7 @@ Use supplied exports without new calls when sufficient. Browser inspection is a 
 For useful resources, save/revisit value, profile conversion, or business/personal campaign variants, read [practical content](references/practical-content.md). Keep publishing brand, subject brand, destination account and campaign distinct. Use the same evidence → brief → adaptation → review → outcome artifacts in a direct agent chat or the optional Studio. Never require the UI to use these skills. Practical value and audience fit precede popularity; platform metrics are not interchangeable.
 
 For missing or expired gallery images, use the managed thumbnail-cache helper and Studio `refresh_previews` action described in [local studio](references/local-studio.md). Do not recollect engagement metrics or overwrite brand approvals to repair a preview.
+
+## Render useful visuals
+
+For save-worthy visual resources, follow [visual content](references/visual-content.md). Connect the saved caption to rendered previews and editable source; a text-only profile review does not complete this workflow.
