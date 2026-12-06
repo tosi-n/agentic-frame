@@ -33,7 +33,7 @@ const savedLists = () => state?.saved_lists || [];
 const matchesSaved = p => p.saved && (!savedListId || savedLists().some(l => l.id === savedListId && l.reference_ids.includes(p.id)));
 const brokenThumbs = new Set(); // failed thumbnail URLs render the fallback on later re-renders instead of refetching
 const ACTIVE = ['queued', 'running'], ATTENTION = ['blocked', 'needs_input', 'interrupted', 'partial'], DONE = ['complete', 'no_data'];
-const anyDirty = () => briefDirty || planDirty || adPlanDirty || growthVoiceDirty || growthDraftEdits.size > 0 || growthOutcomeDirty || contentDirty || policyDirty || draftContextDirty;
+const anyDirty = () => analyticsPlanDirty || analyticsImportDirty || briefDirty || planDirty || adPlanDirty || growthVoiceDirty || growthDraftEdits.size > 0 || growthOutcomeDirty || contentDirty || policyDirty || draftContextDirty;
 function toast(message, kind = '') {const t = $('#toast'); t.textContent = message; t.className = kind; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 6000);}
 function analysisFor(p) {return state.analyses?.[p.id];}
 function isWatched(p) {return (state.watchlist || []).some(w => w.platform === p.platform && w.creator === p.creator);}
@@ -63,7 +63,7 @@ function switchView(name) {
   $$('nav button').forEach(el => {const on = el.dataset.view === name; el.classList.toggle('active', on); on ? el.setAttribute('aria-current', 'page') : el.removeAttribute('aria-current');});
   if (name === 'brief' && !briefDirty) renderBrief();
   if (name === 'search') renderSearch();
-  if (name === 'production') renderJobs();
+  if (name === 'production') {renderJobs();renderGrowth();}
   if (name === 'growth') renderGrowth();
   window.scrollTo({top:0, behavior:'instant'});
   $('#main').focus({preventScroll:true});
@@ -419,7 +419,7 @@ function openAdapt(ids, instructions = '') {
   $('#production-instructions').value = instructions; $('#adapt-dialog').showModal();
 }
 
-const JOB_LABEL = {growth_visual:'Visual content package',refresh_previews:'Preview refresh',growth_content_job:'Practical content briefs', growth_profile_job:'Profile conversion review', growth_analyze:'Conversation opportunities', growth_draft:'Growth drafts', growth_voice_job:'Voice proposal', research:'identity research', prepare:'organic search planning', prepare_ads:'advertiser scope research', analyze:'fit analysis'};
+const JOB_LABEL = {analytics_prepare:'Analytics plan',growth_visual:'Visual content package',refresh_previews:'Preview refresh',growth_content_job:'Practical content briefs', growth_profile_job:'Profile conversion review', growth_analyze:'Conversation opportunities', growth_draft:'Growth drafts', growth_voice_job:'Voice proposal', research:'identity research', prepare:'organic search planning', prepare_ads:'advertiser scope research', analyze:'fit analysis'};
 async function startJob(kind, message, body = {}) {
   if (activeJob()) {toast('Another job is active. Wait for it to finish before starting another.', 'error'); return false;}
   if (state.connections.agent) {if (await action(kind, body, message)) {switchView('production'); return true;} return false;}
@@ -502,7 +502,7 @@ function searchPanel(ads) {
 }
 
 // ── Production ───────────────────────────────────────────────────────────────
-const KIND = {growth_visual:'Visual content',refresh_previews:'Preview refresh',produce:'Production draft', analyze_content:'Content analysis', analyze:'Fit analysis', research:'Identity research', prepare:'Organic search plan', prepare_ads:'Advertiser scope', collect_ads:'Meta ad collection', search:'Organic collection'};
+const KIND = {analytics_collect:'Analytics collection',analytics_prepare:'Analytics plan',growth_visual:'Visual content',refresh_previews:'Preview refresh',produce:'Production draft', analyze_content:'Content analysis', analyze:'Fit analysis', research:'Identity research', prepare:'Organic search plan', prepare_ads:'Advertiser scope', collect_ads:'Meta ad collection', search:'Organic collection'};
 const HINT = {needs_input:'Provide what the summary asks for, then request a revision or start a new job.', blocked:'Nothing was applied. Resolve the stated access or validation problem, then retry.', interrupted:'The server restarted during this job. Review its local artifacts before retrying.', partial:'Some output is usable; gaps are listed in the summary.', no_data:'The run completed and found nothing in scope.', running:'Working… this page updates automatically.', queued:'Waiting to start.'};
 function jobMatches(j) {return jobFilter === 'all' || (jobFilter === 'active' ? ACTIVE : jobFilter === 'attention' ? ATTENTION : DONE).includes(j.status);}
 function artifactHTML(a) {
@@ -556,7 +556,7 @@ async function refresh() {
   const via = c.agent ? 'Starts one bounded local Codex worker job' : 'Local worker off: creates a handoff for the current Codex chat';
   ['#research-identity', '#prepare-plan', '#prepare-ad-plan', '#analyze'].forEach(q => $(q).title = via);
   syncFilters(); renderCards(); renderJobs();
-  if (view === 'growth') renderGrowth();
+  if (view === 'growth' || view === 'production') renderGrowth();
   if (view === 'search') renderSearch();
   if (view === 'brief' && !briefDirty) renderBrief();
 }
@@ -691,11 +691,12 @@ let growthVoiceDirty = false, growthVoiceRevision, growthOutcomeDirty = false;
 const growthDraftEdits = new Map();
 function growthStatus(d) {return d.status === 'approved' && (!state.growth.voice.approved || d.voice_revision !== state.growth.voice.revision) ? 'draft' : d.status;}
 function growthTab(name) {
+  if(name==='review'){switchView('production');return;}
   $$('.growth-pane').forEach(el => el.hidden = el.id !== 'growth-' + name);
   $$('[data-growth-tab]').forEach(el => {const active = el.dataset.growthTab === name; el.classList.toggle('selected', active); el.setAttribute('aria-pressed', active);});
 }
 function renderGrowth() {
-  const g = state.growth; renderContent();
+  const g = state.growth; renderContent(); renderAnalytics();
   $('#growth-collection-status').textContent = `${state.connections.treg ? 'Treg configured' : 'Treg not configured — open Connection details'} · ${(state.collection_evidence || []).length} collected evidence batches. Use Search for approved profile samples and conversation context; analysis never substitutes browser scraping.`;
   $('#growth-overview').innerHTML = [['Conversations',g.opportunities.length],['Ready for review',g.drafts.filter(d => growthStatus(d)==='draft').length],['Approved content',g.drafts.filter(d => growthStatus(d)==='approved').length],['Owned observations',g.outcomes.length]].map(([label,count]) => `<div><strong>${count}</strong><span>${label}</span></div>`).join('');
   const priority = {high:0, medium:1, low:2};
@@ -750,8 +751,8 @@ async function chooseBrand(id){
   if(anyDirty()){toast('Save or clear your edits before switching brands','error');$('#brand-switcher').value=activeBrand;return;}
   if(id==='all'){switchView('brands');$('#brand-switcher').value='all';return;}
   brandEpoch++;activeBrand=id;lastStateJSON='';selected.clear();savedListId='';resetFilters();lastJobsKey='';
-  $$('dialog[open]').forEach(d=>d.close());$('#content-brief-form').reset();$('#draft-context').reset();$('#growth-outcome-form').reset();
-  await refresh();switchView('growth');growthTab('content');
+  analyticsPlanDirty=false;analyticsImportDirty=false;$('#analytics-plan-form').reset();$('#analytics-import-form').reset();$$('dialog[open]').forEach(d=>d.close());$('#content-brief-form').reset();$('#draft-context').reset();$('#growth-outcome-form').reset();
+  await refresh();switchView('growth');growthTab('dashboard');
 }
 $('#brand-switcher').onchange=e=>chooseBrand(e.target.value);
 $('#manage-brands').onclick=()=>{if(!state.brands)return toast('Restart with --multi-brand to manage brands','error');$('#rename-brand-form').elements.name.value=brandName(activeBrand);renderAccounts();$('#brand-dialog').showModal();};
@@ -814,3 +815,52 @@ function visualPackageHTML(d){
 let visualDraft=null;
 document.addEventListener('click',e=>{const el=e.target.closest('[data-visual-draft]');if(!el)return;visualDraft=state.growth.drafts.find(d=>d.id===el.dataset.visualDraft);if(!visualDraft)return;$('#visual-form').reset();$('#visual-caption').textContent=visualDraft.platform+' · '+visualDraft.text;$('#visual-route').innerHTML=Object.entries(state.connections.skills).filter(([,v])=>v).map(([k])=>`<option value="${escapeHTML(k)}">${escapeHTML(k)}</option>`).join('');$('#visual-route').value='frontend-design';$('#visual-references').innerHTML=state.posts.map(p=>`<option value="${escapeHTML(p.id)}">${escapeHTML(p.title||p.creator||p.id)}</option>`).join('');$('#visual-dialog').showModal();});
 $('#visual-form').onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));data.width=Number(data.width);data.height=Number(data.height);data.ids=[...$('#visual-references').selectedOptions].map(o=>o.value);data.draft_id=visualDraft.id;if(await startJob('growth_visual','Visual production started',data))$('#visual-dialog').close();};
+
+// Analytics is derived from explicitly scoped evidence, never from competitor cards.
+let analyticsRequest=0, analyticsFilterKey='', analyticsPlanDirty=false, analyticsImportDirty=false;
+$('#analytics-plan-form').oninput=()=>analyticsPlanDirty=true;
+$('#analytics-import-form').oninput=()=>analyticsImportDirty=true;
+function analyticsOptions(){
+ const el=$('#analytics-account'),previous=el.value;const entries=new Map();
+ for(const a of [...(state.accounts||[]).map(a=>({account:a.handle,platform:a.platform})),...(state.analytics?.observations||[])])entries.set(JSON.stringify([a.account,a.platform]),a);
+ el.innerHTML=[...entries].map(([key,a])=>`<option value="${escapeHTML(key)}">${escapeHTML(a.account+' · '+a.platform)}</option>`).join('')||'<option value="">No account evidence yet</option>';
+ if([...el.options].some(o=>o.value===previous))el.value=previous;
+}
+async function renderAnalytics(force=false){
+ analyticsOptions();const form=$('#analytics-filters');
+ if(!form.elements.end.value){const now=new Date();form.elements.end.value=now.toISOString().slice(0,10);now.setUTCDate(now.getUTCDate()-13);form.elements.start.value=now.toISOString().slice(0,10);}
+ const p=state.analytics?.plan;$('#analytics-plan-preview').textContent=p?JSON.stringify(p,null,2):'No collection plan yet. Prepare one using the current Treg catalog.';
+ const approved=state.analytics?.approval;$('#analytics-approve').disabled=!p;$('#analytics-collect').disabled=!p||!approved||approved.used;
+ const g=state.growth;
+ $('#analytics-pipeline').innerHTML=[['References',state.posts.length,'library'],['Saved',state.posts.filter(p=>p.saved).length,'library'],['Briefs',(g.content_briefs||[]).length,'production'],['Drafts',g.drafts.length,'production'],['Approved',g.drafts.filter(d=>growthStatus(d)==='approved').length,'production'],['Owned observations',g.outcomes.length,'growth']].map(([label,n,target])=>`<button class="btn ghost" data-view="${target}"><strong>${n}</strong><span>${label}</span></button>`).join('');
+ $('#analytics-actions').innerHTML=`<p>${g.profile_review?escapeHTML(g.profile_review.next_action):'Review the profile promise and destination alongside measured outcomes.'}</p><button class="btn ghost small" data-growth-tab="profile">Open profile review</button><p>${state.posts.filter(p=>p.saved).length} saved references available for content decisions.</p><button class="btn ghost small" data-view="library">Inspect reference shortlist</button>`;
+ $('#analytics-conversations').innerHTML=g.opportunities.slice(0,3).map(o=>`<p><a href="${escapeHTML(o.source_url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(o.contribution)}</a><br><small>${escapeHTML(o.priority)} priority · inferred fit · ${escapeHTML(date(o.observed_at))}</small></p>`).join('')||'<p>No assessed conversations yet. Collect and review relevant references.</p>';
+ const selected=$('#analytics-account').value;const q=new URLSearchParams(new FormData(form));
+ if(selected){const [account,platform]=JSON.parse(selected);q.set('account',account);q.set('platform',platform);}
+ const key=activeBrand+q.toString()+JSON.stringify(state.analytics?.observations||[]);if(!force&&key===analyticsFilterKey)return;analyticsFilterKey=key;
+ const epoch=brandEpoch,id=++analyticsRequest;
+ $('#analytics-status').textContent='Loading scoped evidence…';
+ try{
+  const d=await api('analytics?'+q);if(id!==analyticsRequest||epoch!==brandEpoch)return;
+  const metric=(label,value,note)=>`<article class="panel metric-card"><span>${escapeHTML(label)}</span><strong>${value==null?'Unknown':escapeHTML(value)}</strong><small>${escapeHTML(note)}</small></article>`;
+  const count=v=>v==null?null:fmt(v);const m=d.metrics;
+  $('#analytics-kpis').innerHTML=[metric('Followers',count(d.followers),'Latest captured count in selected range'),metric('Sampled post views',count(d.sample_metrics.views),`${d.post_count} dated posts · lifetime counts`),metric('Impressions',count(m.impressions),'Exact-window owned report'),metric('Median post views',count(d.median_post_views),`${d.median_view_count} posts with views · lifetime counts`),metric(q.get('save_metric'),count(d.report?m[q.get('save_metric')]:d.sample_metrics[q.get('save_metric')]),d.report?'Exact-window owned report':`${d.post_count} sampled posts · lifetime counts`),metric('Sample saves / likes',d.sample_save_like_ratio==null?null:d.sample_save_like_ratio.toFixed(2)+'×','Selected save metric · sampled posts'),metric('Follows / 10K views',d.follows_per_10k_views==null?null:d.follows_per_10k_views.toFixed(1),'Same report and window; association'),metric('Profile → follow',d.profile_to_follow==null?null:(d.profile_to_follow*100).toFixed(1)+'%','Follows / profile visits; not causal')].join('');
+  $('#analytics-status').textContent=(selected?`${d.scope.account} · ${d.scope.platform} · ${d.scope.start}–${d.scope.end} UTC · ${d.scope.distribution}. `:'Choose a registered account or import evidence. ')+(d.report?'Owned report available. ':'No exact-window owned report; private totals stay unknown. ')+`${d.excluded_undated_posts} undated post observations excluded.`;
+  const points=d.points.filter(p=>p.x!=null&&p.y!=null);
+  const useful=points.filter(p=>p.quadrant==='Useful; test the opening');const strong=points.filter(p=>p.quadrant==='Reach + saves');
+  $('#analytics-actions').innerHTML=`<p>${strong.length} of ${points.length} comparable posts meet both selected thresholds.</p>${useful.length?`<p>${useful.length} post(s) have stronger save ratios than reach under these settings. Test an opening while preserving the useful resource.</p>`:''}<p>${d.report?'Use the owned reporting window to compare conversion diagnostics.':'Connect or import an owned report before interpreting impressions, follows and profile conversion.'}</p><button class="btn ghost small" data-growth-tab="profile">Review profile promise and destination</button><button class="btn ghost small" data-view="library">Inspect saved references</button>`;
+  const tx=Number(q.get('reach_threshold')),ty=Number(q.get('save_threshold'));const xmax=Math.max(tx*2,...points.map(p=>p.x)),ymax=Math.max(ty*2,...points.map(p=>p.y));
+  const x=v=>60+Math.log1p(v)/Math.log1p(xmax)*590,y=v=>270-v/ymax*230;
+  $('#analytics-quadrants').innerHTML=points.length?`<svg viewBox="0 0 710 330" role="img" aria-label="Post quality: views per follower versus saves per like"><path d="M60 30V270H670" fill="none" stroke="currentColor"/><path d="M${x(tx)} 30V270 M60 ${y(ty)}H670" fill="none" stroke="currentColor" stroke-dasharray="5 5"/><text x="65" y="20">${escapeHTML(q.get('save_metric'))} / likes (linear)</text><text x="200" y="315">Views / followers (log scale)</text><text x="${x(tx)}" y="290">${tx}×</text><text x="10" y="${y(ty)}">${ty}×</text>${points.map(p=>`<a href="${escapeHTML(p.url)}" target="_blank" rel="noopener noreferrer"><circle cx="${x(p.x)}" cy="${y(p.y)}" r="7" class="analytics-point"><title>${escapeHTML(p.id)} · ${p.x.toFixed(2)}× reach · ${p.y.toFixed(2)}× saves/likes · ${escapeHTML(p.quadrant)}</title></circle></a>`).join('')}</svg><table><thead><tr><th>Post</th><th>Views/followers</th><th>Saves/likes</th><th>Interpretation</th></tr></thead><tbody>${points.map(p=>`<tr><td><a href="${escapeHTML(p.url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(p.id)}</a></td><td>${p.x.toFixed(2)}×</td><td>${p.y.toFixed(2)}×</td><td>${escapeHTML(p.quadrant)}</td></tr>`).join('')}</tbody></table>`:'<p class="analytics-empty">No comparable post points. Each needs dated post evidence, views, observed follower count, likes and the selected save metric.</p>';
+  const h=d.follower_captures;const vals=h.map(p=>p.value),lo=Math.min(...vals),hi=Math.max(...vals);const coords=h.map((p,i)=>`${30+i/Math.max(1,h.length-1)*540},${220-(p.value-lo)/Math.max(1,hi-lo)*170}`);
+  $('#analytics-history').innerHTML=h.length?`<svg viewBox="0 0 600 260" role="img" aria-label="Captured follower counts"><polyline points="${coords.join(' ')}" fill="none" stroke="currentColor" stroke-width="2"/>${h.map((p,i)=>{const [cx,cy]=coords[i].split(',');return `<circle cx="${cx}" cy="${cy}" r="5" class="analytics-point"><title>${escapeHTML(p.at)}: ${p.value}</title></circle>`;}).join('')}</svg><p>${h.length} capture(s). ${h.length<2?'A second capture is needed for a comparison.':'Count change between captures: '+(h.at(-1).value-h[0].value)+'. This is not attributed follows.'}</p><details><summary>Captured values</summary>${h.map(p=>`<p>${escapeHTML(dateTime(p.at))}: ${fmt(p.value)} · provider observation ${escapeHTML(p.observed_at||'unknown')}</p>`).join('')}</details>`:'<p class="analytics-empty">No follower snapshots in this scope. Collect public profile evidence through Treg.</p>';
+  $('#analytics-sources').innerHTML=`<p>${escapeHTML(d.caveat)}</p>${d.sources.map(r=>`<details><summary>${escapeHTML(r.source)} · ${escapeHTML(r.scope)} · ${escapeHTML(dateTime(r.collected_at))}</summary><p>${escapeHTML(r.definition)}</p><p>${escapeHTML(r.evidence)}</p><a href="${escapeHTML(r.source_url)}" target="_blank" rel="noopener noreferrer">Source</a></details>`).join('')||'<p>No source records.</p>'}`;
+ }catch(e){if(id===analyticsRequest&&epoch===brandEpoch){$('#analytics-status').textContent=e.message;$('#analytics-kpis').innerHTML='';$('#analytics-quadrants').textContent='Analytics unavailable';$('#analytics-history').textContent='Analytics unavailable';}}
+}
+$('#analytics-filters').onsubmit=e=>{e.preventDefault();renderAnalytics(true);};
+$('#analytics-import-open').onclick=()=>$('#analytics-import-dialog').showModal();
+$('#analytics-import-form').onsubmit=async e=>{e.preventDefault();try{const observations=JSON.parse(e.target.elements.observations.value);if(await action('analytics_import',{observations},'Observations imported')){analyticsImportDirty=false;$('#analytics-import-dialog').close();renderAnalytics(true);}}catch(err){toast(err.message,'error');}};
+$('#analytics-plan-form').onsubmit=async e=>{e.preventDefault();try{if(await action('analytics_plan',{plan:JSON.parse(e.target.elements.plan.value)},'Plan saved; approval required'))analyticsPlanDirty=false;}catch(err){toast(err.message,'error');}};
+$('#analytics-approve').onclick=()=>action('analytics_approve',{},'Exact analytics plan approved');
+$('#analytics-collect').onclick=()=>action('analytics_collect',{},'Analytics collection started');
+$('#analytics-prepare').onclick=()=>startJob('analytics_prepare','Analytics planning started',{instructions:'Prepare a public profile and recent owned-post analytics collection plan for the selected brand. Inspect current Treg catalog and available saved receipts. Read analytics-dashboard skill and social.py contract. No paid collection in this planning job. Preserve missing private metrics as unknown.'});
