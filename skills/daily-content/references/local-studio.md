@@ -109,3 +109,13 @@ After starting any new workspace, read /api/state and verify connections.treg be
 `bridge.py ... catalog-search "social posts by author"` discovers capabilities without paid calls. `catalog ENDPOINT_ID` returns the full current schema, routing contract and prices plus access information. Previously it returned access alone. Plan queries/bodies and response mappings from that evidence.
 
 Choose raw evidence mode for provider-native routed responses when a normalized mapping is not known. Collection writes raw receipts and durable `collection_evidence` descriptors with purpose, query/body, items path and review limits. Growth jobs receive these descriptors, inspect receipts, and derive voice/conversations without another provider call. Unknown schemas, pending operations, incomplete upstream results and uncertain charges remain explicit gaps. Gallery normalization is separate: inspect the receipt first, then import sourced canonical cards with real field mappings.
+
+## One Studio, several brands
+
+Start `server.py --data /absolute/workspace --multi-brand --brand 'Business=/absolute/existing-business-studio' --brand 'Personal=/absolute/existing-personal-studio'` with the usual installed research skill and optional worker flags. Stop the old servers first: each brand keeps its own directory lock, data, job history and approvals. Registration reuses existing directories rather than copying or relabeling their content. The workspace persists `brands.json`; later starts need only `--data` and `--multi-brand`. Never register the workspace root itself as a brand.
+
+The header switches brands or shows an All brands summary. Brand selection is per browser request, not a mutable global server setting. Writes, jobs, artifacts and completion are resolved against that brand. Use its `.runtime.json` with `bridge.py`, or pass `--brand ID` with the workspace runtime. Cross-brand sharing is explicit; source approvals are not transferred. Share reference copies, then reassess fit for the destination. Adaptation creates a linked unapproved draft using the destination's voice.
+
+Account metadata is saved per brand (platform, handle, public profile URL); it does not connect providers. Shared campaign IDs connect variants while their approvals and outcomes stay separate. Useful content and Profile review tabs expose the same contracts available directly to agent chats. Discovery thresholds do not collect data or schedule refreshes. Export is a per-brand research artifact, not a complete workspace backup; back up registered directories and brands.json for full restoration.
+
+Version 0.7 requires the companion managed `content-trend-research` from managed-skills 0.7.0 or newer. Update both skill sources together.

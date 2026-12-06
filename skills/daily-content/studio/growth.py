@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 def empty():
     return {'revision': 0, 'voice': {'revision': 0, 'guidance': '', 'boundaries': '', 'examples': '', 'feedback': '', 'approved': False},
-            'opportunities': [], 'drafts': [], 'outcomes': []}
+            'opportunities': [], 'drafts': [], 'outcomes': [], 'content_briefs': [], 'profile_review': None}
 
 
 def text(value, name, required=True, limit=12000):
@@ -49,10 +49,36 @@ def opportunity(row):
     return out
 
 
+BRIEF_FIELDS=('audience','task','save_reason','evidence_needed','format','next_action','hypothesis','platform')
+
+def content_brief(row):
+    if not isinstance(row,dict):raise ValueError('Expected content brief')
+    result={k:text(row.get(k),k,limit=4000) for k in BRIEF_FIELDS}
+    result.update(id=text(row.get('id') or uuid.uuid4().hex,'brief ID',limit=100),evidence=evidence(row.get('evidence')))
+    return result
+
+def profile_review(row):
+    if not isinstance(row,dict):raise ValueError('Expected profile review')
+    result={k:text(row.get(k),k) for k in ('summary','next_action')}
+    result['evidence']=evidence(row.get('evidence'))
+    rows=row.get('findings')
+    if not isinstance(rows,list) or not 1<=len(rows)<=30:raise ValueError('Expected 1–30 profile findings')
+    result['findings']=[]
+    for f in rows:
+        value={k:text(f.get(k),k,limit=4000) for k in ('surface','observed','recommendation')}
+        value['evidence']=evidence(f.get('evidence'));result['findings'].append(value)
+    return result
+
+
 def transition(current, action, data, now):
     g=copy.deepcopy(current)
     if data.get('revision') != g['revision']: raise ValueError('Growth workspace changed. Refresh before saving.')
-    if action == 'growth_voice':
+    if action == 'growth_content_brief':
+        b=content_brief(data.get('content_brief'))
+        existing={row['id']:row for row in g.setdefault('content_briefs',[])};existing[b['id']]=b
+        if len(existing)>500:raise ValueError('Content brief limit reached')
+        g['content_briefs']=list(existing.values())
+    elif action == 'growth_voice':
         v=g['voice']
         if data.get('approve'):
             if not v['guidance'] or not v['examples']: raise ValueError('Add guidance and approved writing examples first')
@@ -102,7 +128,16 @@ def transition(current, action, data, now):
 def apply_agent(current, kind, result, now):
     """Agents may propose voice/opportunities/drafts; never approve or write outcomes."""
     g=copy.deepcopy(current)
-    if kind=='growth_voice_job':
+    if kind=='growth_content_job':
+        rows=result.get('content_briefs')
+        if not isinstance(rows,list) or not 1<=len(rows)<=20:raise ValueError('Expected 1–20 content briefs')
+        incoming=[content_brief(row) for row in rows]
+        existing={row['id']:row for row in g.setdefault('content_briefs',[])};existing.update({row['id']:row for row in incoming})
+        if len(existing)>500:raise ValueError('Content brief limit reached')
+        g['content_briefs']=list(existing.values())
+    elif kind=='growth_profile_job':
+        g['profile_review']=dict(profile_review(result.get('profile_review')),reviewed_at=now,voice_revision=g['voice']['revision'])
+    elif kind=='growth_voice_job':
         v=result.get('voice')
         if not isinstance(v,dict): raise ValueError('Voice proposal required')
         g['voice']={k:text(v.get(k,''),k,k in ('guidance','examples')) for k in ('guidance','boundaries','examples','feedback')}
@@ -142,6 +177,7 @@ def invalidate(current):
     g=copy.deepcopy(current)
     g['revision']+=1
     g['voice']['approved']=False
+    if g.get('profile_review'):g['profile_review']['stale']=True
     for draft in g['drafts']:
         if draft['status']=='approved': draft['status']='draft'
     return g
