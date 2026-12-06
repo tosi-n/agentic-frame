@@ -40,7 +40,7 @@
         <div><dt>Saved</dt><dd id="saved-count">—</dd></div>
         <div><dt>Watched creators</dt><dd id="watch-count">—</dd></div>
       </dl>
-      <div class="head-actions"><button id="analyze" class="btn ghost" title="Classify fit and transferable patterns against the saved brief. Metrics are never changed.">Analyze fit</button><button class="btn primary" data-view="search">Find fresh signals</button></div>
+      <div class="head-actions"><button id="refresh-previews" class="btn ghost">Refresh previews</button><button id="analyze" class="btn ghost" title="Classify fit and transferable patterns against the saved brief. Metrics are never changed.">Analyze fit</button><button class="btn primary" data-view="search">Find fresh signals</button></div>
     </div>
 
     <div class="shelf" role="group" aria-label="Library shelves">
@@ -302,5 +302,6 @@
 <form id="rename-brand-form" class="actions"><label>Current brand name<input name="name" required maxlength="80"></label><button class="btn ghost">Rename brand</button></form>
 <div id="brand-accounts"></div><form id="account-form" class="form-grid"><label>Platform<input name="platform" required></label><label>Handle or page name<input name="handle" required></label><label class="span-2">Public profile URL<input name="url" type="url" required></label><button class="btn primary">Add account</button></form></dialog>
 <dialog id="cross-brand-dialog"><div class="dialog-head"><h2 id="cross-brand-title">Adapt for another brand</h2><button type="button" data-close="cross-brand-dialog" aria-label="Close brand adaptation">×</button></div><form id="cross-brand-form" class="form-grid"><label>Publishing brand<select id="cross-brand-target" name="target_brand_id" required></select></label><label>Publishing account<select id="cross-brand-account" name="account_id"></select></label><label>Platform<input name="platform" placeholder="Required for a draft" ></label><label>Campaign ID<input name="campaign_id"></label><label class="span-2">Adaptation instructions<textarea name="instructions" placeholder="How should the perspective change?"></textarea></label><p class="muted span-2">Creates a separate unapproved draft using the target brand voice. Source approval and personal experience do not transfer.</p><button class="btn primary" id="cross-brand-submit">Create adaptation</button></form></dialog>
+<dialog id="preview-refresh-dialog"><div class="dialog-head"><h2>Restore reference previews</h2><form method="dialog"><button class="btn ghost" aria-label="Close preview refresh">Close</button></form></div><p id="preview-scope"></p><form id="preview-refresh-form"><label>Maximum Treg spend per reference (USD)<input id="preview-budget" type="number" min="0" max="1" step="0.01" value="0.05" required></label><p id="preview-total" class="notice"></p><button class="btn primary" type="submit">Refresh through Treg</button></form></dialog>
 </body>
 </html>
