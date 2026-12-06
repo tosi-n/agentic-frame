@@ -28,3 +28,5 @@ Each package is bound to the saved caption revision and hashed media/source file
 Edits require a fresh render and review; voice changes invalidate approval. Brand
 adaptation creates a new unapproved package. Publishing remains a separate action.
 Record outcomes against draft revision and visual manifest, not just a mutable ID.
+
+In Studio, create and review caption-plus-visual packages in **Production**. Profile surface review and account/post analytics belong in **Analytics & Growth**; they are separate deliverables.

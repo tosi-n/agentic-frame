@@ -134,3 +134,21 @@ Paths are job-relative. Assets are ordered. Declare all renders and ZIP in artif
 Partial/blocked results can leave preparation artifacts but never attach a finished
 package or grant approval. Rendering does not publish. Changing the copy requires
 a new render/review. Brand adaptations must create their own package and approval.
+
+## analytics_prepare
+Read the installed analytics-dashboard SKILL.md and helpers/social.py. Inspect the
+current Treg catalog via the catalog-only bridge. Return analytics_plan, not plan.
+Use the normal research plan schema (audience, goal, categories, industries,
+segments, keywords, platforms, date_range, max_posts, budget_micro_usd, requests).
+Every request must be read_only, use a supported public social capability, preserve
+response_mode=evidence and specify catalog evidence, timestamp and cost ceiling.
+Inspect saved receipts for response field paths. Unknown response mapping means
+needs_input, never guess. A profile-only first collection is valid when catalog
+routing output supplies an explicit profile schema. Public metrics are not owned
+private analytics. Source account comes from the brand brief/registered accounts.
+Each request adds analytics:{account,platform,source_url,definition,scope:account|post,
+distribution:unknown|organic|paid}. fields maps account (returned identity, required),
+resource_id, published_at, observed_at and supported metric names to inspected
+response paths. Profile requests usually use items_path=output and period snapshot
+is derived. Posts are lifetime counts, dated by their actual publication timestamp.
+Do not collect, approve, alter accounts or invent private reporting metrics.

@@ -79,3 +79,7 @@ For missing or expired gallery images, use the managed thumbnail-cache helper an
 ## Render useful visuals
 
 For save-worthy visual resources, follow [visual content](references/visual-content.md). Connect the saved caption to rendered previews and editable source; a text-only profile review does not complete this workflow.
+
+## Analytics and growth dashboard
+
+Use managed `analytics-dashboard` for scoped follower captures, post quality and owned-report metrics. In Studio, **Analytics & Growth** contains the dashboard and profile conversion review. **Production** contains saved captions, rendered visuals and their review controls. Read [growth workflow](references/growth-workflow.md) for the shared UI/agent contract. Do not turn a dashboard reference video into a creative-video brief without inspecting what it actually demonstrates.

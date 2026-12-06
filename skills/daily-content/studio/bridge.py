@@ -29,7 +29,7 @@ elif args.action == 'catalog':
 elif args.action == 'state':
     path = '/api/state'
 else:
-    if args.target not in ('brief', 'plan', 'approve', 'search', 'import', 'save', 'research', 'prepare', 'analyze', 'produce', 'handoff', 'complete', 'ad_plan', 'approve_ads', 'collect_ads', 'prepare_ads', 'analyze_content', 'seen', 'watch', 'saved_list', 'growth_voice', 'growth_review', 'growth_outcome', 'growth_analyze', 'growth_draft', 'growth_voice_job', 'growth_content_job', 'growth_profile_job', 'growth_visual', 'growth_content_brief', 'brand_create', 'brand_rename', 'accounts', 'share_references', 'adapt_brand', 'discovery_policy', 'refresh_previews'):
+    if args.target not in ('brief', 'plan', 'approve', 'search', 'import', 'save', 'research', 'prepare', 'analyze', 'produce', 'handoff', 'complete', 'ad_plan', 'approve_ads', 'collect_ads', 'prepare_ads', 'analyze_content', 'seen', 'watch', 'saved_list', 'growth_voice', 'growth_review', 'growth_outcome', 'growth_analyze', 'growth_draft', 'growth_voice_job', 'growth_content_job', 'growth_profile_job', 'growth_visual', 'growth_content_brief', 'brand_create', 'brand_rename', 'accounts', 'share_references', 'adapt_brand', 'discovery_policy', 'refresh_previews', 'analytics_import', 'analytics_plan', 'analytics_approve', 'analytics_collect', 'analytics_prepare'):
         parser.error('Unsupported action')
     payload = json.loads(Path(args.file).read_text()) if args.file else {}
     data = json.dumps(payload, allow_nan=False).encode()

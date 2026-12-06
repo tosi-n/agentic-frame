@@ -55,6 +55,10 @@ class Studio:
         self.research = str(Path(research).expanduser().resolve())
         self.ads_skill = str(Path(ads_skill).expanduser().resolve()) if ads_skill else str(Path(self.research).parent / "competitor-ad-research")
         self.ads_lib = load_research(self.ads_skill, "ad_library") if (Path(self.ads_skill)/"helpers/library.py").is_file() else None
+        analytics_path=Path(self.research).parent/'analytics-dashboard/helpers/social.py'
+        if not analytics_path.is_file():raise ValueError('Update managed analytics-dashboard to 0.9.0 or newer')
+        spec=importlib.util.spec_from_file_location('social_analytics',analytics_path)
+        self.analytics=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.analytics)
         self.agent = agent
         self.codex = shutil.which(codex)
         self.lock = threading.RLock()
@@ -63,6 +67,7 @@ class Studio:
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {
             'version': 1, 'brief': {}, 'plan': None, 'approval': None, 'posts': [], 'jobs': [], 'runs': [],
         }
+        self.state.setdefault('analytics',{'observations':[],'plan':None,'approval':None})
         self.state.setdefault('collection_evidence', [])
         self.state.setdefault('growth', growth.empty())
         self.state['growth'].setdefault('content_briefs', [])
@@ -163,13 +168,31 @@ class Studio:
             external = action == 'handoff'
             if external:
                 action = data.get('kind')
-                if action not in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content', 'growth_analyze', 'growth_draft', 'growth_voice_job', 'growth_content_job', 'growth_profile_job', 'growth_visual'):
+                if action not in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content', 'growth_analyze', 'growth_draft', 'growth_voice_job', 'growth_content_job', 'growth_profile_job', 'growth_visual', 'analytics_prepare'):
                     raise ValueError('Unsupported external job kind')
             if action in ('growth_voice', 'growth_review', 'growth_outcome', 'growth_content_brief'):
                 if action == 'growth_review' and data.get('status') == 'approved':
                     draft=next((d for d in self.state['growth']['drafts'] if d['id']==data.get('id')),None)
                     if draft and draft.get('visual_package'):visual_package.check(draft,self.root)
                 self.state['growth'] = growth.transition(self.state['growth'], action, data, self.lib.now())
+            elif action == 'analytics_import':
+                rows=self.analytics.merge(self.state['analytics']['observations'],data.get('observations'))
+                self.state['analytics']['observations']=rows
+            elif action == 'analytics_plan':
+                self.analytics.validate_collection(data.get('plan',{}),self.lib)
+                self.state['analytics'].update(plan=copy.deepcopy(data['plan']),approval=None)
+            elif action == 'analytics_approve':
+                plan=self.analytics.validate_collection(self.state['analytics']['plan'] or {},self.lib)
+                self.state['analytics']['approval']={'hash':self.lib.digest(plan),'used':False}
+            elif action == 'analytics_collect':
+                plan=self.analytics.validate_collection(self.state['analytics']['plan'] or {},self.lib)
+                approval=self.state['analytics']['approval'] or {}
+                if approval.get('used') or approval.get('hash')!=self.lib.digest(plan):raise ValueError('Review and approve this exact analytics collection plan')
+                if not os.environ.get('TREG_TOKEN'):raise ValueError('Treg connection missing')
+                job=self.new_job('analytics_collect',{'plan':copy.deepcopy(plan)})
+                approval['used']=True;self.save()
+                threading.Thread(target=self.collect_analytics,args=(job,),daemon=True).start()
+                return job
             elif action == 'accounts':
                 rows=data.get('accounts')
                 if not isinstance(rows,list) or len(rows)>50:raise ValueError('Expected at most 50 accounts')
@@ -312,7 +335,7 @@ class Studio:
                         item['reference_ids'] = [pid for pid in item['reference_ids'] if pid != post['id']]
                         if item['id'] in membership: item['reference_ids'].append(post['id'])
                 post['saved'] = saved
-            elif action in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content', 'growth_analyze', 'growth_draft', 'growth_voice_job', 'growth_content_job', 'growth_profile_job', 'growth_visual'):
+            elif action in ('research', 'prepare', 'analyze', 'produce', 'collect_ads', 'prepare_ads', 'analyze_content', 'growth_analyze', 'growth_draft', 'growth_voice_job', 'growth_content_job', 'growth_profile_job', 'growth_visual', 'analytics_prepare'):
                 if not external and (not self.agent or not self.codex):
                     raise ValueError('Agent runner unavailable. Start with --enable-agent and a working Codex CLI.')
                 if action.startswith('growth_'):
@@ -377,6 +400,8 @@ class Studio:
                                'posts': self.state['posts'] + self.state['ads'] if action == 'analyze' else [],
                                'watchlist':self.state['watchlist'], 'discovery_policy':self.state['discovery_policy'],
                                'instructions': data.get('instructions', '')}
+                if action == 'analytics_prepare':
+                    payload.update(accounts=copy.deepcopy(self.state['accounts']), analytics=copy.deepcopy(self.state['analytics']), collection_evidence=copy.deepcopy(self.state['collection_evidence']))
                 job = self.new_job(action, payload)
                 if action == 'collect_ads':
                     self.state['ad_approval']['used'] = True
@@ -422,6 +447,17 @@ class Studio:
         except Exception as exc:
             self.update_job(job, status='blocked', summary=str(exc))
 
+    def collect_analytics(self,job):
+        self.update_job(job,status='running',summary='Collecting approved analytics evidence through Treg')
+        try:
+            result=self.analytics.collect(job['payload']['plan'],self.root/'jobs'/job['id'],self.lib)
+            with self.lock:
+                self.state['analytics']['observations']=self.analytics.merge(self.state['analytics']['observations'],result['observations'])
+                self.state['collection_evidence'].extend(result.get('collection_evidence',[]))
+                self.state['runs'].append(dict(result,id=job['id'],at=self.lib.now(),kind='analytics'))
+                self.update_job(job,status=result['status'],summary=f"{len(result['observations'])} analytics observations. "+'; '.join(result['gaps']))
+        except Exception as exc:self.update_job(job,status='blocked',summary=str(exc))
+
     def cache_previews(self):
         if not self.cache_enabled:return
         if getattr(self,'cache_thread',None) and self.cache_thread.is_alive():return
@@ -448,6 +484,7 @@ Ad research skill: {self.ads_skill}/SKILL.md
 Daily content skill: {HERE.parent / 'SKILL.md'}
 Video analysis skill: {self.skill_path('video-audio-analysis') or 'not installed'}
 Local media preparation helper: {HERE / 'prepare_media.py'}
+Analytics skill: {self.skill_path('analytics-dashboard')}
 Growth skills: {self.skill_path('social-engagement-intelligence')}, {self.skill_path('brand-voice')}, {self.skill_path('profile-conversion')}
 Selected production skill: {self.skill_path(job['payload'].get('route', '')) or 'none'}
 Catalog search bridge: python3 {HERE / 'bridge.py'} --runtime {self.runtime_path} catalog-search 'JOB TO DO'
@@ -522,6 +559,12 @@ Search collection is executed separately by the server only after the human appr
                         if payload.get('adaptation'):
                             source=payload['adaptation'];draft['adapted_from']={k:source[k] for k in ('source_brand_id','source_draft_id','source_revision')}
 
+            analytics_plan=result.get('analytics_plan')
+            if analytics_plan is not None:
+                if job['kind']!='analytics_prepare':raise ValueError('Unexpected analytics plan')
+                self.analytics.validate_collection(analytics_plan,self.lib)
+                if self.lib.digest(job['payload']['brief'])!=self.lib.digest(self.state['brief']):raise ValueError('Brand brief changed during analytics planning')
+            elif job['kind']=='analytics_prepare' and result['status']=='complete':raise ValueError('Complete planning requires an executable analytics plan')
             # Validate the entire result before committing any part of it.
             artifacts = []
             for a in result.get('artifacts', []):
@@ -598,6 +641,7 @@ Search collection is executed separately by the server only after the human appr
                 self.state['ads'] = self.ads_lib.merge(self.state['ads'],ad_result['ads'])
                 self.lib.atomic(folder/'adradar-result.json',result['adradar_result'])
                 self.state['runs'].append({'id':job['id'],'kind':'ads','status':ad_result['status'],'ads':[a['id'] for a in ad_result['ads']], 'counts':ad_result['counts'],'gaps':ad_result['gaps'],'at':result['adradar_result'].get('retrieved_at')})
+            if analytics_plan is not None:self.state['analytics'].update(plan=analytics_plan,approval=None)
             if proposed_growth is not None: self.state['growth'] = proposed_growth
             self.state['analyses'].update(analyses)
             self.update_job(job, status=result['status'], summary=str(result.get('summary', '')), artifacts=artifacts)
@@ -652,6 +696,11 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(403, {'error': 'Session token required'})
                 if path == '/api/state':
                     return self.send(200, self.server.workspace.public(self.app) if hasattr(self.server,'workspace') else self.app.public())
+                if path == '/api/analytics':
+                    q=parse_qs(urlsplit(self.path).query)
+                    value=lambda key,default='':q.get(key,[default])[0]
+                    result=self.app.analytics.dashboard(self.app.state['analytics']['observations'],value('account'),value('platform'),value('start'),value('end'),value('distribution','unknown'),value('save_metric','bookmarks'),float(value('reach_threshold','20')),float(value('save_threshold','1')))
+                    return self.send(200,result)
                 if path == '/api/catalog_search':
                     query = parse_qs(urlsplit(self.path).query).get('q', [''])[0]
                     if not 1 <= len(query.strip()) <= 300: raise ValueError('Use a bounded catalog query')

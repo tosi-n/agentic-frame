@@ -21,3 +21,5 @@ can inform voice but cannot substantiate visual findings. To produce recommended
 reference cards, diagrams, carousels or videos, hand off an evidence-backed content
 brief to daily-content/references/visual-content.md and existing production skills.
 The profile review itself is never a rendered visual deliverable.
+
+In Content Studio, this review belongs in **Analytics & Growth → Profile review**, alongside sourced performance diagnostics. Rendered assets and full post/media review belong in **Production**. Use managed analytics-dashboard for compatible account/platform/report windows; recommendations and diagnostic ratios do not establish causal conversion.
