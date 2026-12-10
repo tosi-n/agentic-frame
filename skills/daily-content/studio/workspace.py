@@ -48,6 +48,9 @@ class Workspace:
             for artifact in job.get('artifacts',[]):artifact['url']=artifact['url'].split('?')[0]+'?brand='+app.brand_id
         for draft in data['growth']['drafts']:
             for artifact in draft.get('visual_package',{}).get('assets',[]):artifact['url']=artifact['url'].split('?')[0]+'?brand='+app.brand_id
+        for ref in data.get('workflow',{}).get('references',[]):
+            ref['url']=ref['url'].split('?')[0]+'?brand='+app.brand_id
+            ref.pop('hosting',None)
         for project in data.get('workflow',{}).get('projects',[]):
             for take in project['takes']:
                 for artifact in take.get('assets',[]):artifact['url']=artifact['url'].split('?')[0]+'?brand='+app.brand_id

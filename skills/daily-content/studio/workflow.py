@@ -13,9 +13,11 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import growth
 import visual_package
+import reference_library
 
 ACTIONS={'calendar_save','calendar_link','calendar_cancel','calendar_retry','scheduler_config','scheduler_tick','creative_save','creative_plan','generation_plan','generation_save','generation_approve','generation_run','generation_poll','take_select','creative_assemble','delivery_channels','delivery_bind','delivery_prepare','delivery_approve','delivery_submit','delivery_reconcile'}
 TASKS={'creative_plan','generation_plan','generation_run','generation_poll','growth_draft','creative_assemble','analytics_prepare','delivery_submit','delivery_reconcile'}
+ACTIONS |= reference_library.ACTIONS
 AGENT_KINDS={'creative_plan','generation_plan'}
 
 
@@ -42,6 +44,7 @@ def creative(value):
         row={k:growth.text(s.get(k,''),k,k in ('id','description'),6000) for k in ('id','description','camera','emotion','dialogue','audio','transition','effects','continuity')}
         row['start']=number(s.get('start'),'shot start');row['end']=number(s.get('end'),'shot end')
         if row['id'] in ids or row['start']<last or row['end']<=row['start']:raise ValueError('Shots need unique IDs and ordered non-overlapping times')
+        for k in ('reference_ids','subject_ids'):row[k]=reference_library.ids(s.get(k,[]))
         ids.add(row['id']);last=row['end'];out['shots'].append(row)
     for k in ('effects_inventory','density_map'):
         out[k]=growth.text(value.get(k,''),k,False,12000)
@@ -52,9 +55,10 @@ class Workflow:
     def __init__(self,app):
         self.app=app;self.lib=app.lib
         path=Path(app.research).parent/'content-delivery/helpers/execution.py'
-        if not path.exists():raise ValueError('Install managed content-delivery alongside daily-content 0.10.0')
+        if not path.exists():raise ValueError('Install managed content-delivery alongside daily-content 0.11.0')
         spec=importlib.util.spec_from_file_location('content_execution',path);self.execution=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.execution)
         app.state.setdefault('workflow',{'revision':0,'calendar':[],'projects':[],'bindings':[],'channels':[],'deliveries':[],'scheduler':{'enabled':False,'heartbeat':None,'last_error':None}})
+        self.library=reference_library.Library(self)
         for entry in self.data['calendar']:
             for task in entry['tasks']:
                 if task['status']=='running':task.update(status='interrupted',error='Runner restarted; inspect the linked job before retrying')
@@ -74,6 +78,7 @@ class Workflow:
     def check_revision(self,d):
         if d.get('revision')!=self.data['revision']:raise ValueError('Workflow changed; refresh before saving')
     def dispatch(self,action,d):
+        if action in reference_library.ACTIONS:return self.library.dispatch(action,d)
         if action=='scheduler_tick':return self.tick()
         if action=='scheduler_config':
             if type(d.get('enabled'))!=bool:raise ValueError('Choose enabled or paused')
@@ -118,13 +123,15 @@ class Workflow:
             if action=='generation_run':
                 a=p.get('generation_approval') or {}
                 if a.get('used') or a.get('hash')!=self.generation_hash(p):raise ValueError('Approve this exact generation plan and creative revision')
-            job=self.app.new_job(action,{'project_id':p['id'],'project_revision':p['revision'],'plan':copy.deepcopy(p['generation'])})
+            refs=self.library.manifest(p,p['generation'],True) if action=='generation_run' else []
+            job=self.app.new_job(action,{'project_id':p['id'],'project_revision':p['revision'],'plan':copy.deepcopy(p['generation']),'references':refs})
             if action=='generation_run':p['generation_approval']['used']=True;self.save()
             threading.Thread(target=self.run_generation,args=(job,action=='generation_poll'),daemon=True).start();return job
         if action=='take_select':
             p=self.project(d['project_id']);t=next(t for t in p['takes'] if t['id']==d['take_id'])
             if t['project_revision']!=p['revision']:raise ValueError('Take belongs to an older creative revision')
             if t.get('state')!='complete' or not t.get('assets'):raise ValueError('Only downloaded completed takes can be selected')
+            self.library.reviewed_take(p,t)
             start=number(d.get('in',0),'in point');end=number(d.get('out'),'out point')
             if end<=start:raise ValueError('Out point must follow in point')
             asset=self.app.root/t['assets'][0]['path']
@@ -137,7 +144,9 @@ class Workflow:
         if action=='creative_assemble':
             p=self.project(d['project_id']);selected=[t for t in p['takes'] if t.get('selection') and t['project_revision']==p['revision']]
             if not selected:raise ValueError('Select usable segments before assembly')
-            manifest={'project_id':p['id'],'revision':p['revision'],'title':p['title'],'direction':p['direction'],'width':p['width'],'height':p['height'],'brand_artifact_root':str(self.app.root),'selected_takes':[{k:t[k] for k in ('id','label','shot_id','selection','assets')} for t in selected]}
+            for t in selected:self.library.reviewed_take(p,t)
+            order={s['id']:s['start'] for s in p['direction']['shots']};selected.sort(key=lambda t:order.get(t['shot_id'],0))
+            manifest={'project_id':p['id'],'revision':p['revision'],'title':p['title'],'direction':p['direction'],'width':p['width'],'height':p['height'],'brand_artifact_root':str(self.app.root),'references':copy.deepcopy(self.data['references']),'subjects':copy.deepcopy(self.data['subjects']),'selected_takes':[{k:t.get(k) for k in ('id','label','shot_id','selection','assets','reference_evidence','continuity_review')} for t in selected]}
             path=self.app.root/'creative'/p['id']/('edit-'+uuid.uuid4().hex+'.json');self.lib.atomic(path,manifest)
             job=self.app.dispatch('handoff' if d.get('handoff') else 'growth_visual',{'kind':'growth_visual','draft_id':p['draft_id'],'route':d.get('route','hyperframes'),'format':'directed video','width':p['width'],'height':p['height'],'instructions':'Read the creative-production skill if installed. Read the complete edit manifest at '+str(path)+'. It contains selected local assets, exact in/out ranges and full creative direction. Assemble these selections using the selected editing skill; inspect source media and final frames, preserve editable source, and return the normal visual package. This authorized QA/production assembly does not authorize publication or paid generation.'})
             p['assembly_job_id']=job['id'];self.save();return job
@@ -204,7 +213,7 @@ class Workflow:
 
     def agent(self,kind,d):
         p=self.project(d['project_id'])
-        payload={'brief':copy.deepcopy(self.app.state['brief']),'project':copy.deepcopy(p),'instructions':d.get('instructions','')}
+        payload={'brief':copy.deepcopy(self.app.state['brief']),'project':copy.deepcopy(p),'reference_library':copy.deepcopy(self.data['references']),'subject_library':copy.deepcopy(self.data['subjects']),'instructions':d.get('instructions','')}
         if not d.get('handoff') and (not self.app.agent or not self.app.codex):raise ValueError('Enable the agent worker or use chat handoff')
         job=self.app.new_job(kind,payload)
         if d.get('handoff'):
@@ -228,7 +237,8 @@ class Workflow:
     def validate_shots(self,p,plan):
         ids={s['id'] for s in (p.get('direction') or {}).get('shots',[])}
         if any(c['shot_id'] not in ids for c in plan['calls']):raise ValueError('Every generation must refer to a saved shot')
-    def generation_hash(self,p):return self.lib.digest([p['id'],p['revision'],p['direction'],p['generation']])
+        self.library.manifest(p,plan)
+    def generation_hash(self,p):return self.lib.digest([p['id'],p['revision'],p['direction'],p['generation'],self.library.manifest(p,p['generation'],True)])
 
     def run_generation(self,job,poll=False):
         self.app.update_job(job,status='running',summary='Reconciling provider tasks' if poll else 'Executing approved generation takes')
@@ -240,7 +250,11 @@ class Workflow:
                     # Take directories use generated IDs; external shot labels never become paths.
                     take['root']=str(root/take['id'])
                     with self.app.lock:p['takes'].append(take);self.save()
-                    try:result=self.execution.submit_take(c,take['root'],self.lib)
+                    evidence=[r for r in job['payload'].get('references',[]) if r['call_id']==c['id']]
+                    with self.app.lock:take['reference_evidence']=copy.deepcopy(evidence);self.save()
+                    try:
+                        with self.app.lock:urls=self.library.urls(evidence)
+                        result=self.execution.submit_take(c,take['root'],self.lib,urls)
                     except Exception:
                         with self.app.lock:take['state']='unknown';self.save()
                         raise
@@ -261,7 +275,9 @@ class Workflow:
                     for i,url in enumerate(take.get('urls',[])):
                         a=self.execution.download_media(url,Path(take['root'])/('media-'+str(i)));path=Path(a['path']);a.update(path=str(path.relative_to(self.app.root)),url='/artifacts/'+str(path.relative_to(self.app.root)),label=take['label']);assets.append(a)
                     with self.app.lock:take['assets']=assets;self.save()
-            complete=all(t['state']=='complete' and t.get('assets') for t in p['takes'])
+            current=[t for t in p['takes'] if t['project_revision']==job['payload']['project_revision']]
+            expected={c['id'] for c in p['generation']['calls']}
+            complete=expected.issubset({t['label'] for t in current if t['state']=='complete' and t.get('assets')}) and all(t['state']=='complete' and t.get('assets') for t in current)
             self.app.update_job(job,status='complete' if complete else 'partial',summary='Takes downloaded for review' if complete else 'Some tasks are pending or need attention. Reconcile takes to resume without resubmitting.')
         except Exception as exc:self.app.update_job(job,status='blocked',summary=str(exc))
 

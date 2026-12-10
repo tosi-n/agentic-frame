@@ -128,7 +128,7 @@ observations, not just 'passed'. Preserve editable source and a README in a ZIP.
 A complete result requires actual rendered assets, not scripts or a visual brief.
 Return status, summary, artifacts [{path,label}], and visual_package:
 {concept, reader_task, reference_inspection, mobile_check, claim_check,
- caption_check, editable_source: "source.zip",
+ caption_check, audio_check, editable_source: "source.zip",
  assets: [{path:"card.png", alt:"Accessible description"}]}.
 Paths are job-relative. Assets are ordered. Declare all renders and ZIP in artifacts.
 Partial/blocked results can leave preparation artifacts but never attach a finished
@@ -162,3 +162,15 @@ For `creative_plan`, return `direction` with the schema in daily-content/referen
 For `generation_plan`, return `generation_plan: {budget_micro_usd,calls:[{id,shot_id,endpoint,catalog,body,max_cost_micro_usd,result_path?}]}`. Inspect current Treg catalog through the catalog bridge, include its response as `catalog`, and use native schema/price. Every shot_id must exist in the saved direction. Supply priced parameters explicitly, including duration/resolution when price depends on them. The adapter accepts catalogued POST image/video/voice/music generation; asynchronous routes need a declared read-only polling contract, synchronous routes need an inspected result URL path. Unsupported binary/result-fetch routes require an existing skill handoff, not guessed JSON. Plan publicly fetchable references only when authorized; local paths are not vendor URLs. Complete requires an executable plan, but all plans remain unapproved until the caller applies user authorization.
 
 For growth_visual assembly from a creative project, inspect the selected local takes under brand_artifact_root, honor selected time ranges and project canvas, and use the chosen existing editing skill. Render and inspect the final caption/media package under the normal growth_visual contract; generated takes alone do not complete assembly.
+
+### Reference-led generation contract
+
+The input includes `reference_library` and `subject_library`. Preserve shot `subject_ids` and `reference_ids` when planning direction; never silently drop them to evade reference requirements. For a `subject_sheet_for` project, plan an actual still-image sheet, not video or prose. Inspect linked authorized photographs/generated references and identity details; preserve their provenance.
+
+For each generation call, include `reference_bindings:[{reference_id,body_path,index}]` and place `studio-ref:ID` in the exact catalog-declared image URL array slot. All images assigned directly or through the shot's subjects must be bound. Do not submit uploads from the planning worker. If the catalog does not support the required reference mode, explain the gap or propose a supported shot-keyframe/image route. Single-image first-frame conditioning is different from identity-reference conditioning: never animate a multi-view collage as though it were a normal shot. Reference roles, model mode and the intended use must agree.
+
+Assembly input includes the immutable reference manifest, subjects, per-take actual input evidence and continuity reviews. Inspect source images and selected media. Describe observed continuity and any drift. A complete final package requires the real rendered video, caption, editable source and specific inspection evidence; never present a character description or uninspected model output as a completed character workflow.
+
+A reviewed generated shot frame can carry a subject's image requirement through its saved source.reference_evidence (matching original ID and SHA-256). For first-frame video, bind the derived shot frame and preserve subject_ids; the server validates both approvals and lineage. Never invent that lineage for an uploaded or text-only image.
+
+For video packages, include `audio_check`: intended sound, actual audio stream and duration, voice/music source and checks performed. Distinguish measured levels, transcription checks and actual listening. Silence must be an explicit creative decision consistent with the brief. Never report listening from stream metadata alone. This field remains optional for legacy packages and still images.

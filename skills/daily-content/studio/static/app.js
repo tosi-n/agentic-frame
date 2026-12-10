@@ -504,7 +504,7 @@ function searchPanel(ads) {
 
 // ── Production ───────────────────────────────────────────────────────────────
 const KIND = {analytics_collect:'Analytics collection',analytics_prepare:'Analytics plan',growth_visual:'Visual content',refresh_previews:'Preview refresh',produce:'Production draft', analyze_content:'Content analysis', analyze:'Fit analysis', research:'Identity research', prepare:'Organic search plan', prepare_ads:'Advertiser scope', collect_ads:'Meta ad collection', search:'Organic collection'};
-const HINT = {needs_input:'Provide what the summary asks for, then request a revision or start a new job.', blocked:'Nothing was applied. Resolve the stated access or validation problem, then retry.', interrupted:'The server restarted during this job. Review its local artifacts before retrying.', partial:'Some output is usable; gaps are listed in the summary.', no_data:'The run completed and found nothing in scope.', running:'Working… this page updates automatically.', queued:'Waiting to start.'};
+const HINT = {needs_input:'Provide what the summary asks for, then request a revision or start a new job.', blocked:'The job stopped. Inspect saved receipts and artifacts before retrying.', interrupted:'The server restarted during this job. Review its local artifacts before retrying.', partial:'Some output is usable; gaps are listed in the summary.', no_data:'The run completed and found nothing in scope.', running:'Working… this page updates automatically.', queued:'Waiting to start.'};
 function jobMatches(j) {return jobFilter === 'all' || (jobFilter === 'active' ? ACTIVE : jobFilter === 'attention' ? ATTENTION : DONE).includes(j.status);}
 function artifactHTML(a) {
   const url = escapeHTML(a.url), label = escapeHTML(a.label);

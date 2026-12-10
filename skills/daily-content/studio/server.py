@@ -733,6 +733,8 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith('/artifacts/'):
                 relative = path.removeprefix('/artifacts/')
                 approved = {a['path'] for j in self.app.state['jobs'] for a in j['artifacts']}
+                approved.update(r['path'] for r in self.app.state['workflow']['references'])
+                approved.update(a['path'] for p in self.app.state['workflow']['projects'] for t in p['takes'] for a in t.get('assets',[]))
                 file = (self.app.root / relative).resolve()
                 if relative not in approved or not file.is_relative_to(self.app.root):
                     return self.send(404, {'error': 'Artifact not found'})
@@ -765,7 +767,7 @@ class Handler(BaseHTTPRequestHandler):
                         self.wfile.write(chunk)
                         left -= len(chunk)
                 return
-            files = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css', '/workflow.js':'workflow.js', '/workflow.css':'workflow.css'}
+            files = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css', '/references.js':'references.js', '/workflow.js':'workflow.js', '/workflow.css':'workflow.css'}
             if path not in files:
                 return self.send(404, {'error': 'Not found'})
             file = HERE / 'static' / files[path]
@@ -780,8 +782,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.headers.get('Content-Type') != 'application/json':
                 raise ValueError('JSON required')
             length = int(self.headers.get('Content-Length', '0'))
-            if not 0 < length <= 5_000_000:
-                raise ValueError('Request must be between 1 byte and 5 MB')
+            limit=14_000_000 if self.path=='/api/reference_upload' else 5_000_000
+            if not 0 < length <= limit:
+                raise ValueError(f'Request must be between 1 byte and {limit//1_000_000} MB')
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict) or not self.path.startswith('/api/'):
                 raise ValueError('Invalid request')
