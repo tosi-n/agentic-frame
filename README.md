@@ -165,3 +165,5 @@ Version 0.10 adds `content-calendar` and `creative-production`, with Calendar an
 Plan references, continuity sheets and timed shots; approve a priced generation plan, inspect local takes, select segments and assemble through existing editing skills. Calendar preparation runs through the agent worker or chat handoff. The optional local scheduler starts paused and needs a running Studio. Hosted publishing requires a connected Postiz channel, an account binding and approval of exact copy, media, destination and time. A calendar date alone never publishes.
 
 See [the workflow contract](skills/daily-content/references/calendar-production.md) for UI/agent actions, durable task IDs, recovery and deployment dependencies.
+
+Reference-led production (0.11.0): brand-local image libraries, reusable characters/products, inspected native image bindings, immutable input evidence and continuity-reviewed takes. Install matching Agentic Frame and managed-skills releases.
