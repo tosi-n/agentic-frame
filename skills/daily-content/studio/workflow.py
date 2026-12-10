@@ -137,7 +137,9 @@ class Workflow:
         if action=='creative_assemble':
             p=self.project(d['project_id']);selected=[t for t in p['takes'] if t.get('selection') and t['project_revision']==p['revision']]
             if not selected:raise ValueError('Select usable segments before assembly')
-            job=self.app.dispatch('handoff' if d.get('handoff') else 'growth_visual',{'kind':'growth_visual','draft_id':p['draft_id'],'route':d.get('route','video-edit'),'format':'directed video','width':p['width'],'height':p['height'],'instructions':'Read creative-production skill. Assemble the selected segments using the saved direction, sound and continuity notes. Inspect the actual media and selection bounds; render and inspect a final visual package with editable source.\n'+json.dumps({'project':p,'brand_artifact_root':str(self.app.root),'selected_takes':selected})})
+            manifest={'project_id':p['id'],'revision':p['revision'],'title':p['title'],'direction':p['direction'],'width':p['width'],'height':p['height'],'brand_artifact_root':str(self.app.root),'selected_takes':[{k:t[k] for k in ('id','label','shot_id','selection','assets')} for t in selected]}
+            path=self.app.root/'creative'/p['id']/('edit-'+uuid.uuid4().hex+'.json');self.lib.atomic(path,manifest)
+            job=self.app.dispatch('handoff' if d.get('handoff') else 'growth_visual',{'kind':'growth_visual','draft_id':p['draft_id'],'route':d.get('route','hyperframes'),'format':'directed video','width':p['width'],'height':p['height'],'instructions':'Read the creative-production skill if installed. Read the complete edit manifest at '+str(path)+'. It contains selected local assets, exact in/out ranges and full creative direction. Assemble these selections using the selected editing skill; inspect source media and final frames, preserve editable source, and return the normal visual package. This authorized QA/production assembly does not authorize publication or paid generation.'})
             p['assembly_job_id']=job['id'];self.save();return job
         if action=='delivery_channels':
             client=self.execution.Postiz(self.lib);rows=client.channels()

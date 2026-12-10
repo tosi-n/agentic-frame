@@ -106,3 +106,12 @@ class WorkflowTests(unittest.TestCase):
   p=self.project();rev=self.w.project(p)['revision'];self.app.state['growth']['drafts']=[{'id':'d'}]
   self.send('creative_save',revision=self.w.data['revision'],id=p,draft_id='d')
   self.assertEqual(self.w.project(p)['revision'],rev)
+
+ def test_assembly_manifest_keeps_large_direction_out_of_prompt(self):
+  p=self.project();project=self.w.project(p);project['draft_id']='d';project['direction']['density_map']='x'*12000
+  project['takes']=[{'id':'t','label':'one','shot_id':'s1','project_revision':project['revision'],'selection':{'in':0,'out':5},'assets':[],'data':{'huge':'y'*30000}}]
+  with patch.object(self.app,'dispatch',return_value={'id':'assembly'}) as dispatch:
+   self.w.dispatch('creative_assemble',{'project_id':p})
+   data=dispatch.call_args.args[1];self.assertLess(len(data['instructions']),1500);self.assertEqual(data['route'],'hyperframes')
+  manifest=json.loads(next((Path(self.tmp.name)/'creative'/p).glob('edit-*.json')).read_text())
+  self.assertEqual(len(manifest['direction']['density_map']),12000);self.assertNotIn('data',manifest['selected_takes'][0])
