@@ -40,3 +40,9 @@ Retain remote task IDs, raw receipts, charges/reservations and local media befor
 Use video-edit or HyperFrames to assemble selected segments, sound, captions and transitions. Use actual local media, not filenames alone, and validate selection bounds. Inspect final frames, playback/audio and mobile legibility. Deliver caption plus rendered media, alt text, editable source and quality notes. Bind approval to exact caption revision and media hashes. Hand approved artifacts to content-calendar/content-delivery; creation never implies publication.
 
 For Studio schemas and agent results, read [calendar and production contract](../daily-content/references/calendar-production.md) and `daily-content/studio/agent-contract.md`.
+
+## Sound completion
+
+Decide sound alongside the shot plan: original clip audio, narration, music, effects or deliberate silence. A silent continuity test is an intermediate artifact when the requested final film needs sound. Reuse `voice-modalities` for ordinary Stimulir CLI speech and `media-generate` for scoped native music/video; inspect current access for each route. A voice authentication error does not prove native models or all Stimulir services unavailable. Diagnose the failing route before changing providers.
+
+Keep soundtrack provenance, exact script and editable audio tracks with the source. Mix voice intelligibly against music, avoid clipping, and verify that the exported video contains the intended audio for its full duration. Record specific checks in Studio's `audio_check`, including whether playback was actually heard, transcribed or only measured. Do not claim listening based on metadata. Show the finished sound-bearing video with its caption in Production.

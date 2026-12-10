@@ -28,6 +28,7 @@ def dimensions(path):
 def validate(value, artifacts, folder, root, payload):
     if not isinstance(value,dict):raise ValueError('Rendered visual package required')
     out={k:growth.text(value.get(k),k) for k in ('concept','reader_task','reference_inspection','mobile_check','claim_check','caption_check')}
+    if value.get('audio_check') is not None:out['audio_check']=growth.text(value['audio_check'],'audio_check')
     rows=value.get('assets')
     if not isinstance(rows,list) or not 1<=len(rows)<=20:raise ValueError('Supply 1–20 ordered visual assets')
     known={a['path']:a for a in artifacts};out['assets']=[]

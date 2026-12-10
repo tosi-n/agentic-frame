@@ -26,6 +26,15 @@ class VisualTests(unittest.TestCase):
         package.update(editable_source='source.zip',assets=[{'path':'card.png','alt':'Synthetic white card'}])
         result={'status':'complete','summary':'Fixture','artifacts':[{'path':'card.png'},{'path':'source.zip'}],'visual_package':package}
         return did,job,folder,result
+    def test_audio_review_survives_completion_and_changes_manifest(self):
+        did,j,f,r=self.visual()
+        r['visual_package']['audio_check']='Intentional silent still; no audio required.'
+        self.app.dispatch('complete',{'id':j['id'],'result':r})
+        package=self.app.state['growth']['drafts'][0]['visual_package']
+        self.assertEqual(package['audio_check'],r['visual_package']['audio_check'])
+        import hashlib,json
+        content={k:v for k,v in package.items() if k!='manifest'}
+        self.assertEqual(package['manifest'],hashlib.sha256(json.dumps(content,sort_keys=True).encode()).hexdigest())
     def test_pair_approval_copy_and_bytes(self):
         did,j,f,r=self.visual();self.app.dispatch('complete',{'id':j['id'],'result':r})
         self.mutation('growth_review',id=did,status='approved')

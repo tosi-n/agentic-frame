@@ -128,7 +128,7 @@ observations, not just 'passed'. Preserve editable source and a README in a ZIP.
 A complete result requires actual rendered assets, not scripts or a visual brief.
 Return status, summary, artifacts [{path,label}], and visual_package:
 {concept, reader_task, reference_inspection, mobile_check, claim_check,
- caption_check, editable_source: "source.zip",
+ caption_check, audio_check, editable_source: "source.zip",
  assets: [{path:"card.png", alt:"Accessible description"}]}.
 Paths are job-relative. Assets are ordered. Declare all renders and ZIP in artifacts.
 Partial/blocked results can leave preparation artifacts but never attach a finished
@@ -172,3 +172,5 @@ For each generation call, include `reference_bindings:[{reference_id,body_path,i
 Assembly input includes the immutable reference manifest, subjects, per-take actual input evidence and continuity reviews. Inspect source images and selected media. Describe observed continuity and any drift. A complete final package requires the real rendered video, caption, editable source and specific inspection evidence; never present a character description or uninspected model output as a completed character workflow.
 
 A reviewed generated shot frame can carry a subject's image requirement through its saved source.reference_evidence (matching original ID and SHA-256). For first-frame video, bind the derived shot frame and preserve subject_ids; the server validates both approvals and lineage. Never invent that lineage for an uploaded or text-only image.
+
+For video packages, include `audio_check`: intended sound, actual audio stream and duration, voice/music source and checks performed. Distinguish measured levels, transcription checks and actual listening. Silence must be an explicit creative decision consistent with the brief. Never report listening from stream metadata alone. This field remains optional for legacy packages and still images.
