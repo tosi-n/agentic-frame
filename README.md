@@ -157,3 +157,11 @@ previews them beside the saved caption with source ZIP, alt text and inspection
 notes. Approval checks caption revision and asset hashes. Edits require another
 render/review. FFmpeg (`ffprobe`) is required to validate media dimensions.
 No platform or brand is hardcoded. See [visual workflow](skills/daily-content/references/visual-content.md).
+
+## Calendar and directed AI production
+
+Version 0.10 adds `content-calendar` and `creative-production`, with Calendar and AI projects in Content Studio. Install managed `content-delivery` alongside `daily-content` for native Treg generation and Postiz scheduling. Existing brands, drafts, analytics and visual packages are preserved.
+
+Plan references, continuity sheets and timed shots; approve a priced generation plan, inspect local takes, select segments and assemble through existing editing skills. Calendar preparation runs through the agent worker or chat handoff. The optional local scheduler starts paused and needs a running Studio. Hosted publishing requires a connected Postiz channel, an account binding and approval of exact copy, media, destination and time. A calendar date alone never publishes.
+
+See [the workflow contract](skills/daily-content/references/calendar-production.md) for UI/agent actions, durable task IDs, recovery and deployment dependencies.

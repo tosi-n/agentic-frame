@@ -5,6 +5,7 @@ from __future__ import annotations
 import content_analysis
 import growth
 import visual_package
+import workflow
 from workspace import Workspace
 from connections import configure_treg
 import argparse
@@ -86,6 +87,7 @@ class Studio:
         for job in self.state['jobs']:
             if job['status'] in ('queued', 'running'):
                 job.update(status='interrupted', summary='Server restarted. Review artifacts before retrying.')
+        self.workflow=workflow.Workflow(self)
         self.save()
 
     def save(self):
@@ -165,6 +167,8 @@ class Studio:
 
     def dispatch(self, action, data):
         with self.lock:
+            if action in workflow.ACTIONS:return self.workflow.dispatch(action,data)
+            if action=='handoff' and data.get('kind') in workflow.AGENT_KINDS:return self.workflow.dispatch(data['kind'],dict(data,handoff=True))
             external = action == 'handoff'
             if external:
                 action = data.get('kind')
@@ -485,6 +489,9 @@ Daily content skill: {HERE.parent / 'SKILL.md'}
 Video analysis skill: {self.skill_path('video-audio-analysis') or 'not installed'}
 Local media preparation helper: {HERE / 'prepare_media.py'}
 Analytics skill: {self.skill_path('analytics-dashboard')}
+Creative direction skill: {self.skill_path('creative-production')}
+Calendar skill: {self.skill_path('content-calendar')}
+Generation/delivery contract: {self.skill_path('content-delivery')}
 Growth skills: {self.skill_path('social-engagement-intelligence')}, {self.skill_path('brand-voice')}, {self.skill_path('profile-conversion')}
 Selected production skill: {self.skill_path(job['payload'].get('route', '')) or 'none'}
 Catalog search bridge: python3 {HERE / 'bridge.py'} --runtime {self.runtime_path} catalog-search 'JOB TO DO'
@@ -542,6 +549,7 @@ Search collection is executed separately by the server only after the human appr
             if job['kind'] in ('research', 'prepare', 'prepare_ads', 'analyze', 'analyze_content') and 'brief' in job['payload']:
                 if self.lib.digest(job['payload']['brief']) != self.lib.digest(self.state['brief']):
                     raise ValueError('Brief changed during this job. Result saved locally; review it before applying a new run.')
+            self.workflow.agent_result(job,result)
             proposed_growth = None
             if job['kind'].startswith('growth_') and result['status'] in ('complete', 'partial', 'no_data'):
                 if self.lib.digest(job['payload']['brief']) != self.lib.digest(self.state['brief']) or job['payload']['growth']['revision'] != self.state['growth']['revision']:
@@ -641,6 +649,7 @@ Search collection is executed separately by the server only after the human appr
                 self.state['ads'] = self.ads_lib.merge(self.state['ads'],ad_result['ads'])
                 self.lib.atomic(folder/'adradar-result.json',result['adradar_result'])
                 self.state['runs'].append({'id':job['id'],'kind':'ads','status':ad_result['status'],'ads':[a['id'] for a in ad_result['ads']], 'counts':ad_result['counts'],'gaps':ad_result['gaps'],'at':result['adradar_result'].get('retrieved_at')})
+            self.workflow.agent_result(job,result,commit=True)
             if analytics_plan is not None:self.state['analytics'].update(plan=analytics_plan,approval=None)
             if proposed_growth is not None: self.state['growth'] = proposed_growth
             self.state['analyses'].update(analyses)
@@ -756,7 +765,7 @@ class Handler(BaseHTTPRequestHandler):
                         self.wfile.write(chunk)
                         left -= len(chunk)
                 return
-            files = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css'}
+            files = {'/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css', '/workflow.js':'workflow.js', '/workflow.css':'workflow.css'}
             if path not in files:
                 return self.send(404, {'error': 'Not found'})
             file = HERE / 'static' / files[path]
@@ -821,9 +830,19 @@ def main():
     print(f'Treg connection: {connection_source}', flush=True)
     print(f'Content Studio: http://127.0.0.1:{server.server_port}', flush=True)
     print(f'Data: {root}', flush=True)
+    stop=threading.Event()
+    def scheduler_loop():
+        while not stop.wait(30):
+            for studio in list(hub.apps.values()) if hub else [app]:
+                try:
+                    with studio.lock:studio.workflow.tick()
+                except Exception as exc:
+                    with studio.lock:studio.state['workflow']['scheduler']['last_error']=str(exc);studio.save()
+    threading.Thread(target=scheduler_loop,daemon=True).start()
     try:
         server.serve_forever()
     finally:
+        stop.set()
         runtime.unlink(missing_ok=True)
         server.server_close()
         if hub:
