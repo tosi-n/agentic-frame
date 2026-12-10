@@ -83,3 +83,7 @@ For save-worthy visual resources, follow [visual content](references/visual-cont
 ## Analytics and growth dashboard
 
 Use managed `analytics-dashboard` for scoped follower captures, post quality and owned-report metrics. In Studio, **Analytics & Growth** contains the dashboard and profile conversion review. **Production** contains saved captions, rendered visuals and their review controls. Read [growth workflow](references/growth-workflow.md) for the shared UI/agent contract. Do not turn a dashboard reference video into a creative-video brief without inspecting what it actually demonstrates.
+
+## Calendar and AI production
+
+Use sibling `content-calendar` to turn the agreed cadence into durable preparation and delivery tasks, and `creative-production` for reference-led shot planning, subject continuity, generation and editorial selects. Read [calendar/production integration](references/calendar-production.md) for Studio controls and the agent bridge. Managed `content-delivery` executes separately approved Treg generation and Postiz delivery; research collection stays read-only. Installation alone activates neither recurring content nor publishing.

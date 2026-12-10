@@ -48,6 +48,9 @@ class Workspace:
             for artifact in job.get('artifacts',[]):artifact['url']=artifact['url'].split('?')[0]+'?brand='+app.brand_id
         for draft in data['growth']['drafts']:
             for artifact in draft.get('visual_package',{}).get('assets',[]):artifact['url']=artifact['url'].split('?')[0]+'?brand='+app.brand_id
+        for project in data.get('workflow',{}).get('projects',[]):
+            for take in project['takes']:
+                for artifact in take.get('assets',[]):artifact['url']=artifact['url'].split('?')[0]+'?brand='+app.brand_id
         data['brands']=[{'id':b['id'],'name':b['name'],'accounts':copy.deepcopy(self.apps[b['id']].state['accounts']),
             'references':len(self.apps[b['id']].state['posts']), 'drafts':len(self.apps[b['id']].state['growth']['drafts']),
             'active_jobs':sum(j['status'] in ('running','queued') for j in self.apps[b['id']].state['jobs'])} for b in self.registry['brands']]

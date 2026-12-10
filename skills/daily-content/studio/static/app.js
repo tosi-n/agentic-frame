@@ -33,7 +33,7 @@ const savedLists = () => state?.saved_lists || [];
 const matchesSaved = p => p.saved && (!savedListId || savedLists().some(l => l.id === savedListId && l.reference_ids.includes(p.id)));
 const brokenThumbs = new Set(); // failed thumbnail URLs render the fallback on later re-renders instead of refetching
 const ACTIVE = ['queued', 'running'], ATTENTION = ['blocked', 'needs_input', 'interrupted', 'partial'], DONE = ['complete', 'no_data'];
-const anyDirty = () => analyticsPlanDirty || analyticsImportDirty || briefDirty || planDirty || adPlanDirty || growthVoiceDirty || growthDraftEdits.size > 0 || growthOutcomeDirty || contentDirty || policyDirty || draftContextDirty;
+const anyDirty = () => window.workflowDirty || analyticsPlanDirty || analyticsImportDirty || briefDirty || planDirty || adPlanDirty || growthVoiceDirty || growthDraftEdits.size > 0 || growthOutcomeDirty || contentDirty || policyDirty || draftContextDirty;
 function toast(message, kind = '') {const t = $('#toast'); t.textContent = message; t.className = kind; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 6000);}
 function analysisFor(p) {return state.analyses?.[p.id];}
 function isWatched(p) {return (state.watchlist || []).some(w => w.platform === p.platform && w.creator === p.creator);}
@@ -65,6 +65,7 @@ function switchView(name) {
   if (name === 'search') renderSearch();
   if (name === 'production') {renderJobs();renderGrowth();}
   if (name === 'growth') renderGrowth();
+  if(typeof renderWorkflow==='function')renderWorkflow();
   window.scrollTo({top:0, behavior:'instant'});
   $('#main').focus({preventScroll:true});
 }
@@ -556,6 +557,7 @@ async function refresh() {
   const via = c.agent ? 'Starts one bounded local Codex worker job' : 'Local worker off: creates a handoff for the current Codex chat';
   ['#research-identity', '#prepare-plan', '#prepare-ad-plan', '#analyze'].forEach(q => $(q).title = via);
   syncFilters(); renderCards(); renderJobs();
+  if(typeof renderWorkflow==='function')renderWorkflow();
   if (view === 'growth' || view === 'production') renderGrowth();
   if (view === 'search') renderSearch();
   if (view === 'brief' && !briefDirty) renderBrief();
