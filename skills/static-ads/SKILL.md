@@ -17,3 +17,6 @@ Adapted from [Graphed marketing-skills static-ads](https://github.com/graphed-in
 6. Inspect each image at final size. Check spelling, invented URLs, logos, claims, and legibility. Correct failures before delivery. Keep the source request JSON or Canvas record beside the output so each image is reproducible. Upload to durable task artifacts using the host's artifact mechanism when available.
 
 The Stimulir image route is `POST /api/v1/inference/images/generations`; it returns base64 raster data and records an `image_generation` trace according to project capture policy. No Graphed login, credits, project database, or storage key is used.
+
+
+For integrated Studio image takes, use managed content-delivery `references/native-production.md`: its Stimulir adapter uses the released SDK and active CLI login, caches output bytes locally, and checks enabled models. The current gateway supports text-to-image, not FLUX/reference inputs. For reviewed reference images choose the explicitly approved Dreamina or Treg route; never drop inputs or silently switch providers.
