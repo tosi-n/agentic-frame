@@ -115,14 +115,20 @@ class Library:
                 if require_review:self.check(r)
                 manifest.append(dict(b,call_id=call['id'],sha256=r['sha256'],path=r['path'],role=r['role'],view=r['view'],review=copy.deepcopy(r['review']),subject_sources=subject_sources))
         return manifest
-    def urls(self,manifest):
-        urls={}
+    def files(self,manifest):
+        files={}
         for item in manifest:
             for source in item.get('subject_sources',[]):
                 original=self.reference(source['reference_id']);self.check(original)
                 if original['sha256']!=source['sha256'] or original['review']!=source['review']:raise ValueError('Subject source approval changed')
             r=self.reference(item['reference_id']);path=self.check(r)
             if r['sha256']!=item['sha256'] or r['review']!=item['review']:raise ValueError('Reference approval changed after generation was approved')
+            files[r['id']]=path
+        return files
+    def urls(self,manifest):
+        urls={}
+        for id,path in self.files(manifest).items():
+            r=self.reference(id)
             h=r.get('hosting') or {}
             if not h or datetime.fromisoformat(h['expires_at'])<=datetime.now(timezone.utc):
                 h=self.w.execution.references.host_image(path);r['hosting']=h;self.w.save()

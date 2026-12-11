@@ -15,7 +15,7 @@ import growth
 import visual_package
 import reference_library
 
-ACTIONS={'calendar_save','calendar_link','calendar_cancel','calendar_retry','scheduler_config','scheduler_tick','creative_save','creative_plan','generation_plan','generation_save','generation_approve','generation_run','generation_poll','take_select','creative_assemble','delivery_channels','delivery_bind','delivery_prepare','delivery_approve','delivery_submit','delivery_reconcile'}
+ACTIONS={'generation_providers','calendar_save','calendar_link','calendar_cancel','calendar_retry','scheduler_config','scheduler_tick','creative_save','creative_plan','generation_plan','generation_save','generation_approve','generation_run','generation_poll','take_select','creative_assemble','delivery_channels','delivery_bind','delivery_prepare','delivery_approve','delivery_submit','delivery_reconcile'}
 TASKS={'creative_plan','generation_plan','generation_run','generation_poll','growth_draft','creative_assemble','analytics_prepare','delivery_submit','delivery_reconcile'}
 ACTIONS |= reference_library.ACTIONS
 AGENT_KINDS={'creative_plan','generation_plan'}
@@ -100,9 +100,13 @@ class Workflow:
             if d.get('draft_id'):self.draft(d['draft_id'])
             if d.get('project_id'):self.project(d['project_id'])
             e.update(draft_id=d.get('draft_id',''),project_id=d.get('project_id',''));self.save();return {'ok':True}
+        if action=='generation_providers':
+            self.data['providers']=self.execution.native.capabilities();self.save();return self.data['providers']
         if action=='creative_save':
             self.check_revision(d);p=self.project(d['id']) if d.get('id') else {'id':uuid.uuid4().hex,'revision':0,'takes':[],'generation':None,'generation_approval':None,'direction':None}
             changes={k:growth.text(d.get(k,p.get(k,'')),k,k in ('title','objective'),6000) for k in ('title','objective','audience','draft_id','platform')}
+            changes['generation_provider']=d.get('generation_provider',p.get('generation_provider','treg'))
+            if changes['generation_provider'] not in self.execution.native.PROVIDERS:raise ValueError('Unsupported generation provider')
             if changes['draft_id']:self.draft(changes['draft_id'])
             direction=creative(d['direction']) if d.get('direction') else p['direction']
             width=d.get('width',p.get('width',1080));height=d.get('height',p.get('height',1920))
@@ -235,6 +239,7 @@ class Workflow:
             self.save()
 
     def validate_shots(self,p,plan):
+        if any(c.get('provider','treg')!=p.get('generation_provider','treg') for c in plan['calls']):raise ValueError('Generation plan must use the selected project provider; edit the brief before switching routes')
         ids={s['id'] for s in (p.get('direction') or {}).get('shots',[])}
         if any(c['shot_id'] not in ids for c in plan['calls']):raise ValueError('Every generation must refer to a saved shot')
         self.library.manifest(p,plan)
@@ -246,19 +251,26 @@ class Workflow:
             p=self.project(job['payload']['project_id']);root=self.app.root/'jobs'/job['id'];root.mkdir(parents=True,exist_ok=True)
             if not poll:
                 for c in job['payload']['plan']['calls']:
-                    take={'id':uuid.uuid4().hex,'label':c['id'],'shot_id':c['shot_id'],'project_revision':job['payload']['project_revision'],'root':str(root/c['id']),'state':'submitting','assets':[]}
+                    take={'id':uuid.uuid4().hex,'label':c['id'],'shot_id':c['shot_id'],'project_revision':job['payload']['project_revision'],'root':str(root/c['id']),'state':'submitting','assets':[],'provider':c.get('provider','treg')}
                     # Take directories use generated IDs; external shot labels never become paths.
                     take['root']=str(root/take['id'])
                     with self.app.lock:p['takes'].append(take);self.save()
                     evidence=[r for r in job['payload'].get('references',[]) if r['call_id']==c['id']]
                     with self.app.lock:take['reference_evidence']=copy.deepcopy(evidence);self.save()
                     try:
-                        with self.app.lock:urls=self.library.urls(evidence)
+                        with self.app.lock:urls=self.library.urls(evidence) if c.get('provider','treg')=='treg' else self.library.files(evidence)
                         result=self.execution.submit_take(c,take['root'],self.lib,urls)
                     except Exception:
-                        with self.app.lock:take['state']='unknown';self.save()
+                        with self.app.lock:
+                            result_path=Path(take['root'])/'result.json'
+                            take.update(json.loads(result_path.read_text()) if result_path.exists() else {'state':'unknown'});self.save()
                         raise
                     with self.app.lock:take.update(result);self.save()
+            if poll:
+                for take in p['takes']:
+                    if take.get('provider') in ('dreamina','stimulir') and take['state'] in ('unknown','awaiting_confirmation'):
+                        result=self.execution.poll_take(take,take['root'],self.lib)
+                        with self.app.lock:take.update(result);self.save()
             deadline=time.monotonic()+900
             while any(t['state']=='pending' for t in p['takes']) and time.monotonic()<deadline:
                 for take in p['takes']:
@@ -272,6 +284,10 @@ class Workflow:
                     with self.app.lock:take.update(result);self.save()
                 if take['state']=='complete' and not take.get('assets'):
                     assets=[]
+                    for local in take.get('local_assets',[]):
+                        a=copy.deepcopy(local);path=Path(a['path']).resolve()
+                        if not path.is_relative_to(Path(take['root']).resolve()) or not path.is_relative_to(self.app.root.resolve()) or visual_package.digest(path)!=a['sha256']:raise ValueError('Generated local asset changed or escaped take directory')
+                        a.update(path=str(path.relative_to(self.app.root)),url='/artifacts/'+str(path.relative_to(self.app.root)),label=take['label']);assets.append(a)
                     for i,url in enumerate(take.get('urls',[])):
                         a=self.execution.download_media(url,Path(take['root'])/('media-'+str(i)));path=Path(a['path']);a.update(path=str(path.relative_to(self.app.root)),url='/artifacts/'+str(path.relative_to(self.app.root)),label=take['label']);assets.append(a)
                     with self.app.lock:take['assets']=assets;self.save()

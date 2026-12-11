@@ -75,3 +75,18 @@ class ReferenceHTTPTests(unittest.TestCase):
   path=Path(self.tmp.name)/'jobs/test/take/frame.png';path.parent.mkdir(parents=True);path.write_bytes(png())
   self.app.workflow.data['projects'].append({'id':'test','takes':[{'assets':[{'path':'jobs/test/take/frame.png'}]}]})
   with self.request('/artifacts/jobs/test/take/frame.png') as response:self.assertEqual(response.read(),png())
+
+class NativeReferenceTests(ReferenceTests):
+ def test_native_files_preserve_review_without_hosting(self):
+  from unittest.mock import patch
+  r=self.ref();self.send('reference_review',reference_id=r['id'],approved=True,notes='Inspected fixture');p=self.project()
+  call={'id':'native','shot_id':'s1','provider':'dreamina','media_type':'image','canvas_id':'11111111-1111-4111-8111-111111111111','max_credits':20,'body':{'model':'fixture','mode':'i2i','prompt':'Preserve identity','references':['studio-ref:'+r['id']]},'reference_bindings':[{'reference_id':r['id'],'body_path':'references','index':0}]}
+  manifest=self.w.library.manifest(self.w.project(p),{'calls':[call]},True)
+  with patch.object(self.w.execution.references,'host_image') as hosting:
+   files=self.w.library.files(manifest);hosting.assert_not_called();self.assertEqual(files[r['id']].read_bytes(),png())
+  self.send('reference_review',reference_id=r['id'],approved=False,notes='Revoked')
+  with self.assertRaises(ValueError):self.w.library.files(manifest)
+ def test_provider_change_invalidates_generation_approval(self):
+  p=self.project();self.w.project(p)['generation_approval']={'hash':'old'};revision=self.w.project(p)['revision']
+  self.send('creative_save',revision=self.w.data['revision'],id=p,generation_provider='dreamina')
+  self.assertGreater(self.w.project(p)['revision'],revision);self.assertIsNone(self.w.project(p)['generation_approval'])

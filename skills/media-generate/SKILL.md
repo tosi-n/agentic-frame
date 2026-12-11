@@ -23,3 +23,6 @@ Use a stable UUID for each submitted job and retain it in the task artifact. Ret
 For Seedance 2.5 reference-driven video, `ugc-video` describes the supplemental Dreamina Canvas route; this native Stimulir video route has a verified LTX-2.5 worker.
 
 For reference-conditioned image production (including FLUX Klein), use the exact ready image deployment and its documented image-plus-text route. The bundled HybrIE helper covers audio/video only; the static-ads helper covers a narrower text-only gateway. Neither limitation describes all Stimulir models. Follow [generation route selection](../creative-production/references/generation-routes.md) for capability checks and cross-provider lineage.
+
+
+For integrated Studio image takes, use managed content-delivery `references/native-production.md`: its Stimulir adapter uses the released SDK and active CLI login, caches output bytes locally, and checks enabled models. The current gateway supports text-to-image, not FLUX/reference inputs. For reviewed reference images choose the explicitly approved Dreamina or Treg route; never drop inputs or silently switch providers.
