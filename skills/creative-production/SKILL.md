@@ -31,6 +31,8 @@ Generation plans must bind every assigned image to an inspected native image fie
 
 Inspect alternate takes against the sheet and each other. Record face/hair, clothing/product marks, setting, motion and anatomy observations. Pass or reject continuity before selecting exact segments. Preserve imperfect results and reasons; do not claim perfect consistency from a successful API response. Show the actual sheet, per-shot inputs, reviewed takes and finished video alongside its caption in Production. A partial paid run stays partial; reconcile before retrying.
 
+Read [generation route selection](references/generation-routes.md) when choosing between Treg, Dreamina Canvas and Stimulir, especially for image-plus-text models and mixed-provider production.
+
 ## Execute and curate
 
 Discover the currently available model and native schema through Treg or the chosen existing skill. Store model identity, prompt, references, price ceiling, dimensions, shot ID and take ID. Approve the concrete generation plan under the user's applicable authorization. In Studio, the dedicated content-delivery adapter owns paid execution; planning workers propose requests without spending. Do not route generation or publishing through the read-only research collector.
