@@ -1,7 +1,7 @@
 {
   "name": "agentic-frame",
-  "version": "0.12.0",
-  "description": "Agentic Frame \u2014 video editing skill powered by HybrIE.",
+  "version": "0.13.0",
+  "description": "Agentic Frame — media skills with Stimulir video understanding and HybrIE editing.",
   "repository": "https://github.com/tosi-n/agentic-frame",
   "keywords": [
     "video-edit",
@@ -13,11 +13,15 @@
     "screen-recording",
     "video-audio-analysis",
     "evidence-clip",
-    "de-identification"
+    "de-identification",
+    "watch",
+    "video-understanding",
+    "stimulir",
+    "browser-use"
   ],
   "skills": "./skills/",
   "interface": {
-    "displayName": "Video Edit (HybrIE)",
+    "displayName": "Agentic Frame",
     "category": "Media",
     "capabilities": [
       "Read",
@@ -26,7 +30,8 @@
     "defaultPrompt": [
       "Cut these takes into a 60-second product demo",
       "Build a launch video from this folder of footage",
-      "Add captions to this voiceover and color-grade it"
+      "Add captions to this voiceover and color-grade it",
+      "Watch this video and explain what happens with timestamps"
     ]
   }
 }

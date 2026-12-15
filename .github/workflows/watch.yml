@@ -1,0 +1,31 @@
+name: Watch skill
+on:
+  push:
+    paths: ['skills/watch/**', '.github/workflows/watch.yml', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json']
+  pull_request:
+    paths: ['skills/watch/**', '.github/workflows/watch.yml', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install skill and test dependencies
+        working-directory: skills/watch
+        run: python -m pip install '.[browser,test]'
+      - name: Lint and test real media, browser, and gateway contracts
+        working-directory: skills/watch
+        env:
+          WATCH_TEST_CHROMIUM: /usr/bin/google-chrome
+          ANONYMIZED_TELEMETRY: 'false'
+          DO_NOT_TRACK: '1'
+        run: |
+          ruff check scripts tests
+          pytest -q

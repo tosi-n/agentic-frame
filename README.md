@@ -5,6 +5,7 @@ Installable media-production skills for coding agents.
 The repo ships these media skills:
 
 - `daily-content` — coordinate evidence-backed daily content, existing production skills, available publishing connectors, and owned performance feedback
+- `watch` — understand local/public videos with timestamped frames, captions or speech through Stimulir, plus Browser Use webpage inspection ([setup](skills/watch/references/setup.md))
 - `video-edit` — transcript-first video editing powered by HybrIE, with `ffmpeg` for deterministic rendering
 - `animate-manim` — Manim overlay rendering used by `video-edit` when an edit needs motion graphics
 - `clip-capture` — bare-bone screen/webcam/mic recording and trim, `ffmpeg` only, no server or cloud dependency
@@ -24,6 +25,8 @@ For these media skills, read [access and setup](./skills/media-generate/referenc
 
 The setup guide also points to the existing FFmpeg installer and separate Stimulir CLI `connect` instructions. Stimulir image models are the default for generated stills; a user can explicitly choose Codex image generation when the skill runs in a Codex host that exposes that capability.
 
+`watch` adapts the MIT-licensed [claude-video](https://github.com/bradautomates/claude-video) skill. It produces durable frame/transcript evidence and timestamped answers, uses Stimulir for all inference, and opens an isolated Browser Use browser for public webpage inspection. It does not replace the existing HybrIE analysis/editing helpers. See [limits and failure handling](skills/watch/references/operation.md); sparse frame sampling cannot establish every event in a video.
+
 ## Install
 
 ### `npx skills add`
@@ -31,6 +34,8 @@ The setup guide also points to the existing FFmpeg installer and separate Stimul
 ```bash
 npx skills add tosi-n/agentic-frame
 ```
+
+For video understanding, install the `watch` skill, then follow its [setup guide](skills/watch/references/setup.md). From that installed directory, `uv sync --extra browser` installs its Python dependencies; FFmpeg and a local Chromium/Chrome executable are required separately. Bind the intended Stimulir workspace key and capable model IDs before analysis.
 
 After the skill files are installed, bootstrap dependencies per skill from the
 installed skill directory itself:
