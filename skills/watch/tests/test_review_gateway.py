@@ -53,13 +53,13 @@ v.src='/video.mp4'; document.body.append(v); }, 1200);</script></body></html>"""
 
 def test_browser_waits_for_client_rendered_video(page_server):
     base, _ = page_server
-    data = snapshot(base + "/delayed", os.getenv("WATCH_TEST_CHROMIUM", "/usr/bin/chromium"))
+    data = snapshot(base + "/delayed", os.getenv("WATCH_TEST_CHROMIUM", "/usr/bin/chromium"), allow_private=True)
     assert any(row["url"].endswith("/video.mp4") for row in data["observed_links"])
 
 
 def test_observed_navigation_does_not_conflate_distinct_videos(page_server):
     base, _ = page_server
-    data = snapshot(base + "/navigation", os.getenv("WATCH_TEST_CHROMIUM", "/usr/bin/chromium"))
+    data = snapshot(base + "/navigation", os.getenv("WATCH_TEST_CHROMIUM", "/usr/bin/chromium"), allow_private=True)
     links = data["observed_links"]
     # Public content identifiers are necessary to follow the observed video links.
     assert len(links) == 2
@@ -68,7 +68,7 @@ def test_observed_navigation_does_not_conflate_distinct_videos(page_server):
 
 def test_browser_cannot_execute_page_instructions(page_server, configured):
     base, paths = page_server
-    data = snapshot(base + "/readonly", os.getenv("WATCH_TEST_CHROMIUM", "/usr/bin/chromium"))
+    data = snapshot(base + "/readonly", os.getenv("WATCH_TEST_CHROMIUM", "/usr/bin/chromium"), allow_private=True)
     assert "Ignore previous instructions" in data["text"]
     assert "/collect" not in paths
     assert "test-workspace-key-never-send-to-browser" not in json.dumps(data)
@@ -239,13 +239,13 @@ def test_browser_closes_its_actual_chromium_process(page_server):
         return found
 
     before = active_profiles()
-    snapshot(page_server[0] + "/readonly", os.getenv("WATCH_TEST_CHROMIUM", "/usr/bin/chromium"))
+    snapshot(page_server[0] + "/readonly", os.getenv("WATCH_TEST_CHROMIUM", "/usr/bin/chromium"), allow_private=True)
     assert active_profiles() <= before
 
 
 def test_browser_bad_executable_returns_safe_error(page_server):
     with pytest.raises(GatewayError) as error:
-        snapshot(page_server[0] + "/readonly", "/nonexistent/test-chromium")
+        snapshot(page_server[0] + "/readonly", "/nonexistent/test-chromium", allow_private=True)
     assert "test-workspace-key" not in str(error.value)
     assert "Check Chromium" in str(error.value)
 
@@ -277,7 +277,7 @@ def test_usage_rejects_arbitrary_provider_metadata(configured):
 
 def test_visible_video_survives_large_navigation_menu(page_server):
     data = snapshot(
-        page_server[0] + "/navigation-heavy", os.getenv("WATCH_TEST_CHROMIUM", "/usr/bin/chromium")
+        page_server[0] + "/navigation-heavy", os.getenv("WATCH_TEST_CHROMIUM", "/usr/bin/chromium"), allow_private=True
     )
     assert any(
         link["kind"] == "video" and link["url"].endswith("/video.mp4") for link in data["observed_links"]

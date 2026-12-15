@@ -5,14 +5,14 @@ import sys
 from pathlib import Path
 
 import pytest
-from browse import snapshot, web_url
+from browse import public_web_url, snapshot, web_url
 from download import _common, download_url, fetch_captions, select_caption
 from gateway import GatewayError
 from runtime import diagnostic, process_env, public_url
 
 
 def test_real_browser_observes_page(services, configured):
-    page = snapshot(services[0] + "/page", os.getenv("WATCH_TEST_CHROMIUM", "/usr/bin/chromium"))
+    page = snapshot(services[0] + "/page", os.getenv("WATCH_TEST_CHROMIUM", "/usr/bin/chromium"), allow_private=True)
     assert page["title"] == "Video fixture"
     assert "Red then blue" in page["text"]
     assert any(link["url"].endswith("/video.mp4") for link in page["observed_links"])
@@ -27,6 +27,7 @@ def test_browser_to_stimulir_cli(services, configured):
             services[0] + "/page",
             "--executable",
             os.getenv("WATCH_TEST_CHROMIUM", "/usr/bin/chromium"),
+            "--allow-private",
         ],
         capture_output=True,
         text=True,
@@ -44,6 +45,7 @@ def test_browser_to_stimulir_cli(services, configured):
 
 
 def test_browser_worker_credentials_removed(monkeypatch):
+    monkeypatch.setattr("browse.public_web_url", lambda _: True)
     monkeypatch.setenv("STIMULIR_API_KEY", "a-secret")
     monkeypatch.setenv("OPENAI_API_KEY", "b-secret")
     monkeypatch.setenv("BROWSER_USE_API_KEY", "c-secret")
@@ -80,12 +82,40 @@ def test_invalid_web_urls(url):
 
 
 def test_fresh_browser_error_is_actionable(monkeypatch):
+    monkeypatch.setattr("browse.public_web_url", lambda _: True)
     def timeout(*args, **kwargs):
         raise subprocess.TimeoutExpired("browser", 110)
 
     monkeypatch.setattr("browse.subprocess.run", timeout)
     with pytest.raises(GatewayError, match="timed out"):
         snapshot("https://example.com")
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "10.1.2.3", "169.254.169.254", "[::1]", "localhost"])
+def test_private_browser_destinations_are_blocked(host, monkeypatch):
+    monkeypatch.setattr("browse.subprocess.run", lambda *a, **kw: pytest.fail("browser started"))
+    url = f"http://{host}/secret"
+    assert not public_web_url(url)
+    with pytest.raises(GatewayError, match="publicly resolving"):
+        snapshot(url)
+
+
+def test_private_redirect_evidence_is_discarded(monkeypatch):
+    monkeypatch.setattr("browse.socket.getaddrinfo", lambda *a: [(None, None, None, None, ("93.184.215.14", 0))] if a[0] == "example.com" else [(None, None, None, None, ("127.0.0.1", 0))])
+    monkeypatch.setattr("browse.subprocess.run", lambda *a, **kw: subprocess.CompletedProcess(a, 0, json.dumps({"url": "http://internal.test/secret", "text": "private", "links": []}), ""))
+    with pytest.raises(GatewayError, match="discarded"):
+        snapshot("https://example.com/page")
+
+
+def test_private_observed_links_are_not_returned(monkeypatch):
+    monkeypatch.setattr("browse.socket.getaddrinfo", lambda host, *_: [(None, None, None, None, (("93.184.215.14" if host == "example.com" else "127.0.0.1"), 0))])
+    payload = {"url": "https://example.com/page", "text": "public", "links": [
+        {"url": "http://internal.test/secret", "kind": "a"},
+        {"url": "https://example.com/video.mp4", "kind": "video"},
+    ]}
+    monkeypatch.setattr("browse.subprocess.run", lambda *a, **kw: subprocess.CompletedProcess(a, 0, json.dumps(payload), ""))
+    page = snapshot("https://example.com/page")
+    assert [link["url"] for link in page["observed_links"]] == ["https://example.com/video.mp4"]
 
 
 def test_real_ytdlp_direct_video(services, tmp_path):

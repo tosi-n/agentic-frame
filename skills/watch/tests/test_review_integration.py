@@ -89,7 +89,7 @@ def chromium():
 
 
 def test_discovered_public_query_link_remains_usable(discovery_site, tmp_path):
-    page = snapshot(discovery_site + "/query-page", chromium())
+    page = snapshot(discovery_site + "/query-page", chromium(), allow_private=True)
     links = [entry for entry in page["observed_links"] if entry["kind"] == "video"]
     assert links, page
     assert links[0]["url"].endswith("/video.mp4?id=demo"), "Browser discovery changed the actual video URL"
@@ -99,12 +99,12 @@ def test_discovered_public_query_link_remains_usable(discovery_site, tmp_path):
 
 
 def test_media_links_are_not_dropped_behind_site_navigation(discovery_site):
-    page = snapshot(discovery_site + "/many-links", chromium())
+    page = snapshot(discovery_site + "/many-links", chromium(), allow_private=True)
     assert any(entry["kind"] == "video" for entry in page["observed_links"]), page
 
 
 def test_client_rendered_player_is_observed(discovery_site):
-    page = snapshot(discovery_site + "/delayed-player", chromium())
+    page = snapshot(discovery_site + "/delayed-player", chromium(), allow_private=True)
     assert any(entry["kind"] == "video" for entry in page["observed_links"]), page
 
 
@@ -232,6 +232,7 @@ def test_explicit_caption_override_reports_actual_provenance(independent_clip, t
     ],
 )
 def test_redacted_links_are_marked_incomplete(monkeypatch, query, usable):
+    monkeypatch.setattr("browse.public_web_url", lambda _: True)
     payload = {
         "url": "https://example.com/page",
         "title": "Demo",
@@ -247,6 +248,7 @@ def test_redacted_links_are_marked_incomplete(monkeypatch, query, usable):
 
 
 def test_usable_observed_link_is_not_hidden_by_redacted_duplicate(monkeypatch):
+    monkeypatch.setattr("browse.public_web_url", lambda _: True)
     payload = {
         "url": "https://example.com/page",
         "title": "Demo",
