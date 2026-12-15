@@ -13,7 +13,7 @@ python -m pip install '.[browser]'
 python scripts/setup.py
 ```
 
-Alternatively use `uv sync --extra browser`. For just direct video/local file analysis, omit the browser extra. Browser Use is pinned to 1.0.12 because its browser API changed substantially in 1.0; the adapter uses its bundled browser-harness helpers for fixed page reads, not model-generated Python. No Browser Use Cloud subscription/key is required. `browse.py --executable /path/to/chromium` selects a binary, never a profile.
+Alternatively use `uv sync --extra browser`. For just direct video/local file analysis, omit the browser extra. Browser Use is pinned to 1.0.12 because its browser API changed substantially in 1.0; the adapter uses its Browser class and bundled browser-harness helpers for fixed page reads, not a Browser Use Agent or model-generated Python. No Browser Use Cloud subscription/key is required. `browse.py --executable /path/to/chromium` selects a binary, never a profile. Public destinations are required by default. `--allow-private` is only for trusted local development pages and disables that boundary for the run.
 
 Bind these process environment settings through the normal workspace credential mechanism:
 

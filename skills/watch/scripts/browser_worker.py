@@ -9,6 +9,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 # Before optional imports: never load another project's dotenv or send telemetry.
 os.environ["PYTHON_DOTENV_DISABLED"] = "1"
@@ -29,7 +30,7 @@ SNAPSHOT = r"""(() => ({
 }))()"""
 
 
-async def inspect_page(url, executable=None):
+async def inspect_page(url, executable=None, allow_private=False):
     from browser_use import Browser
 
     # Explicit chromium creates a new profile. Never attach to an existing browser.
@@ -39,6 +40,8 @@ async def inspect_page(url, executable=None):
         user_data_dir=Path.cwd() / "profile",
         executable_path=executable,
         keep_alive=False,
+        allowed_domains=[urlsplit(url).hostname],
+        block_ip_addresses=not allow_private,
     )
     try:
         env = await browser.start()
@@ -66,7 +69,7 @@ def main():
         # Library progress output must not corrupt the one JSON result.
         with contextlib.redirect_stdout(sys.stderr):
             result = asyncio.run(
-                asyncio.wait_for(inspect_page(request["url"], request.get("executable")), 90)
+                asyncio.wait_for(inspect_page(request["url"], request.get("executable"), request.get("allow_private", False)), 90)
             )
         print(json.dumps(result, ensure_ascii=False))
         return 0

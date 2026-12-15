@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -31,9 +33,24 @@ def web_url(value: str) -> bool:
         return False
 
 
-def snapshot(url, executable=None):
+def public_web_url(value: str) -> bool:
+    if not web_url(value):
+        return False
+    host = urlsplit(value).hostname
+    if not host or host.lower() == "localhost" or host.lower().endswith(".localhost"):
+        return False
+    try:
+        addresses = {ipaddress.ip_address(row[4][0]) for row in socket.getaddrinfo(host, None)}
+    except (OSError, ValueError):
+        return False
+    return bool(addresses) and all(address.is_global for address in addresses)
+
+
+def snapshot(url, executable=None, *, allow_private=False):
     if not web_url(url):
         raise GatewayError("Provide an HTTP(S) page URL without embedded credentials.")
+    if not allow_private and not public_web_url(url):
+        raise GatewayError("Browser discovery requires a publicly resolving page URL.")
     # Deliberate allowlist: the browser never receives API keys, cookies or profile settings.
     names = ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "SSL_CERT_FILE")
     env = {k: os.environ[k] for k in names if k in os.environ}
@@ -42,7 +59,7 @@ def snapshot(url, executable=None):
         try:
             result = subprocess.run(
                 [sys.executable, str(Path(__file__).with_name("browser_worker.py"))],
-                input=json.dumps({"url": url, "executable": executable}),
+                input=json.dumps({"url": url, "executable": executable, "allow_private": allow_private}),
                 text=True,
                 capture_output=True,
                 timeout=110,
@@ -59,9 +76,13 @@ def snapshot(url, executable=None):
         raise GatewayError("Browser Use returned no valid page evidence.") from None
     if result.returncode or not isinstance(data, dict) or not web_url(data.get("url", "")):
         raise GatewayError("Browser Use could not inspect the page. Check Chromium and public page access.")
+    if not allow_private and not public_web_url(data["url"]):
+        raise GatewayError("Browser Use reached a non-public destination; page evidence was discarded.")
     links, seen = [], {}
     for link in data.get("links", []):
         if not isinstance(link, dict) or not web_url(link.get("url", "")):
+            continue
+        if not allow_private and not public_web_url(link["url"]):
             continue
         clean = public_url(link["url"])
         item = {
@@ -98,6 +119,7 @@ def main():
     p.add_argument("url")
     p.add_argument("--question", default="Identify the video on this page and the observed link to watch it.")
     p.add_argument("--executable", help="Explicit Chromium/Chrome executable, using a new temporary profile.")
+    p.add_argument("--allow-private", action="store_true", help="Allow local/private pages for trusted development only.")
     p.add_argument("--extract-only", action="store_true", help="Read the page without any inference call.")
     args = p.parse_args()
     gateway = None
@@ -108,7 +130,7 @@ def main():
             model = required_model("WATCH_BROWSER_MODEL")
             gateway = Gateway()
             gateway.check_models([model])
-        data = snapshot(args.url, args.executable)
+        data = snapshot(args.url, args.executable, allow_private=args.allow_private)
         if gateway:
             data["analysis"] = gateway.chat(
                 model,
